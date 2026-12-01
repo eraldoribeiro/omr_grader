@@ -112,10 +112,11 @@ Warnings to look for in the output:
   shows as `canceled [n]`, like Q15 above.
 
 In the window: set "Exam folder" at the top to the `exam2` folder (in Finder,
-Option-Command-C copies a folder's path). Then, in the **Prepare exam** tab, add
-`exam2.tex` and `exam2.aux`, type the key ID, exam name and course, keep both sheet
-boxes ticked, and click "Make key and sheets". The key and sheets are written to the
-exam folder, and the key appears ten questions per line for checking.
+Option-Command-C copies a folder's path), or start the window from inside it. The line
+under the folder lists the files found there. In the **1 Prepare exam** tab, check that
+`exam2.tex` is chosen, type the key ID, exam name and course, and click "Make key and
+sheets". The key and sheets are written to the exam folder, and the key appears ten
+questions per line for checking.
 
 ### Several versions
 
@@ -155,13 +156,14 @@ the other way round), the grader recognizes the sheet and skips each page with t
 - **A filled key sheet**: bubble the answers and the Key ID on a blank sheet, scan it,
   and give the scan as the key (`--key key_scan.pdf`). Leave a question blank or fill
   all its bubbles to cancel it.
-- **By clicking, in the window's Key tab**: set the number of questions, click the
-  correct bubble for each question on the blank sheet shown (click again to undo), click
-  a question's number to cancel it, and click the Key field's bubbles (or type) for the
-  key ID. The table on the right lists the key ten questions per line and the status
-  line names any question not set yet. "Save key" writes `key.csv` in the exam folder;
-  then the Prepare exam tab makes the key sheet and student sheet from that `key.csv`.
-  "Load key.csv" reopens a saved key to fix an answer or start another version.
+- **By clicking, in the window's 1b Key by clicking tab**: set the number of questions,
+  click the correct bubble for each question on the blank sheet shown (click again to
+  undo), click a question's number to cancel it, and click the Key field's bubbles (or
+  type) for the key ID. The table on the right lists the key ten questions per line and
+  the status line names any question not set yet. "Save key" writes `key.csv` in the
+  exam folder; then 1 Prepare exam, with `key.csv` chosen, makes the key sheet and
+  student sheet. "Load key.csv" reopens a saved key to fix an answer or start another
+  version.
 
 ## 3. Scan the sheets
 
@@ -208,13 +210,15 @@ Check the first lines:
   ID in the corrections file (section 7).
 - The key lines say how many questions are graded and which are canceled.
 
-In the window: **Grade** tab, with the same exam folder (and "Choices per question")
-at the top. Add `scans.pdf`,
-`key.csv` and `gradebook.csv`, pick "Exam 2" in the column dropdown (it lists the
-gradebook's assignments), and click "Grade". The results go to `exam2/graded`. The
-summary shows the mean, median and range, then the sheets to check and all sheets.
-Leave the "Corrections" box empty: after checking the flagged sheets, you can set
-answers and IDs by clicking in the Review tab (section 7).
+In the window: **2 Grade** tab, with the same exam folder (and "Choices per question")
+at the top. `scans.pdf`, `key.csv` and `gradebook.csv` are already chosen from the
+folder (click "Refresh" if you added files since the window opened). Pick "Exam 2" in
+the column dropdown (it lists the gradebook's assignments) and click "Grade". The
+results go to `exam2/graded`. The summary shows the mean, median and range, then the
+sheets to check and all sheets. Rare options (the key ID for a `.tex` key, the number
+of questions, ID digits, mark threshold, handwritten IDs) are under "Advanced". After
+checking the flagged sheets, you can set answers and IDs by clicking in the 3 Review
+tab (section 7).
 
 ## 5. Read the results
 
@@ -391,7 +395,7 @@ Each change is flagged in `results.csv` (`set by hand: Q5 C (read as blank)`) an
 every later grading run applies it again. `example/corrections.csv` has the three lines
 above, for the example sheets.
 
-In the window, the **Review** tab writes this file for you:
+In the window, the **3 Review** tab writes this file for you:
 
 1. Click "Load graded sheets". The Sheet list shows the sheets with flags (untick
    "Only sheets with flags or corrections" to see all of them).
@@ -401,14 +405,14 @@ In the window, the **Review** tab writes this file for you:
    the full-screen button above it.
 3. For an ID or a version, type it in the boxes on the right.
 4. Click "Save and grade again". This writes `corrections.csv` to the exam folder and
-   grades again with the files from the Grade tab; the corrected sheets then show `HAND`.
-   "Save corrections" only writes the file.
+   grades again with the files chosen in the Grade tab; the corrected sheets then show
+   `HAND`. "Save corrections" only writes the file.
 
-The Grade tab applies the exam folder's `corrections.csv` whenever its own Corrections
-box is empty, and says so in its summary.
+Grading in the window always applies the exam folder's `corrections.csv`, and says so in
+its summary.
 
 **Light pencil marks on many sheets**: grade again with `--mark-threshold 0.28` (window:
-"More options"). Empty bubbles read about 0.02 and erased marks about 0.2, so stay above
+"Advanced" in the Grade tab). Empty bubbles read about 0.02 and erased marks about 0.2, so stay above
 0.22.
 
 **A version bubbled wrong or not at all**: a key whose version is `any` grades every

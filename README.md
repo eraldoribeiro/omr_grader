@@ -137,14 +137,15 @@ The same steps in a browser form, without typing options:
 python gui.py
 ```
 
-Set "Exam folder" at the top to `exam2`. Then:
+Set "Exam folder" at the top to `exam2` (or start the window from inside it). The window
+finds the exam's files there and pre-selects them. Then:
 
-1. **Prepare exam** tab: add the exam `.tex` (and its `.aux`), enter the key ID, exam
-   name and course, and click "Make key and sheets". The key and sheets are written to
-   the exam folder. Check the key it shows.
-2. **Grade** tab: add the scans, the key and the gradebook, pick the assignment column,
-   and click "Grade". The results go to `exam2/graded`.
-3. **Review** tab: go through the flagged sheets, click the bubbles the grader missed,
+1. **1 Prepare exam**: check that `exam2.tex` is chosen, enter the key ID, exam name and
+   course, and click "Make key and sheets". The key and sheets are written to the exam
+   folder. Check the key it shows.
+2. **2 Grade**: the scans, `key.csv` and the gradebook are already chosen; pick the
+   assignment column and click "Grade". The results go to `exam2/graded`.
+3. **3 Review**: go through the flagged sheets, click the bubbles the grader missed,
    and click "Save and grade again". Then import `canvas_import.csv` from
    `exam2/graded`.
 
@@ -282,46 +283,43 @@ opens in your browser, in Gradio's dark theme:
 omr-grader-gui
 ```
 
-The "Exam folder" at the top applies to every tab: Key and Prepare exam write the key
-and sheets into it, grading writes to its `graded` folder, and Review reads from there
-and writes `corrections.csv` into the exam folder. It starts as the folder the
-window was started from (in Finder, Option-Command-C copies a folder's path to paste
-in). Next to it, "Choices per question" (4 or 5) picks the answer sheet for every tab:
-grading and preparing pass it to the grader, the Key tab draws that sheet, and the Review
-tab warns when a graded page was printed with the other one. The header links to
-[docs/GUIDE.md](docs/GUIDE.md), which shows each step both in the window and on the
-command line.
+The window works on one **exam folder**, set at the top. It starts as the folder the
+window was started from (in Finder, Option-Command-C copies a folder's path to paste in).
+Nothing is uploaded: the window lists the folder's files and pre-selects the likely ones
+(a single gradebook, `key.csv` once it exists, every scan PDF; the compiled exam PDF and
+the printed key and student sheets are left out of the scans). The line under the folder
+says what was found; "Refresh" picks up files added since, keeping the choices already
+made. Next to the folder, "Choices per question" (4 or 5) picks the answer sheet for
+every tab. The header links to [docs/GUIDE.md](docs/GUIDE.md), which shows each step
+both in the window and on the command line.
 
-- **Grade** tab: add the scans and the key (the exam `.tex`, with its `.aux` for the
-  question-count check, a key CSV or a scanned key sheet), optionally the Canvas
-  gradebook (its assignment columns fill the dropdown), a corrections file and
-  cancellations. After grading it shows a summary, the sheets to check and all sheets,
-  with buttons that open `review.pdf` and the `graded` folder.
-- **Review** tab: after grading, shows the sheets with flags. Click the bubble the student
+The tabs follow the workflow:
+
+- **1 Prepare exam**: the key, key sheet and student sheet from the folder's `.tex` (or
+  a key CSV), with the key shown ten questions per line for checking.
+- **1b Key by clicking**: for an exam that is not in LaTeX. Set the number of questions,
+  click the correct bubble for each question (again to undo) or a question's number to
+  cancel it, and click the Key field's bubbles or type the key ID. A table shows the key
+  and which questions are not set yet. "Save key" writes this version to `key.csv`,
+  keeping other versions already there, and refuses while any question is unset. "Load
+  key.csv" brings a saved key back to edit or to start a second version.
+- **2 Grade**: tick the scans, pick the key and, optionally, the Canvas gradebook and
+  its column. The folder's `corrections.csv` is applied when present. Cancellations are
+  on the tab; the key ID for a `.tex` key, the number of questions, ID digits, mark
+  threshold and handwritten-ID switch are under "Advanced". After grading it shows a
+  summary, the sheets to check and all sheets, with buttons that open `review.pdf` and
+  the `graded` folder.
+- **3 Review**: after grading, shows the sheets with flags. Click the bubble the student
   meant to set that answer, or the question number to clear a stray mark (click again to
   undo), and type an ID or version for sheets that need one. "Save corrections" writes
-  `corrections.csv` in the exam folder, and the Grade tab applies that file whenever its
-  Corrections box is empty; "Save and grade again" does both, and the corrected answers
-  show up marked `HAND`.
-- **Key** tab: makes the answer key by clicking, for an exam that is not in LaTeX. Set
-  the number of questions, click the correct bubble for each question (again to undo)
-  or a question's number to cancel it, and click the Key field's bubbles or type the
-  key ID. A table shows the key ten questions per line and which questions are not set
-  yet. "Save key" writes this version to `key.csv` in the exam folder, keeping other
-  versions already there, and refuses while any question is unset. "Load key.csv" brings
-  a saved key back to edit or to start a second version.
-- **Prepare exam** tab: the key, key sheet and student sheet from the LaTeX or a CSV
-  (such as the one the Key tab saves), with the key shown ten questions per line for
-  checking.
-- "More options" holds the mark threshold, number of questions, ID digits and the
-  handwritten-ID switch. The grader's output, starting with the equivalent command line,
-  is under "Grader output".
+  `corrections.csv` in the exam folder; "Save and grade again" also grades again with the
+  Grade tab's choices, and the corrected answers show up marked `HAND`. It warns when a
+  graded page was printed with the other answer sheet.
 
-The page is served only to this computer (`127.0.0.1`), with no share link and Gradio's
-usage statistics off. Each run copies the uploads to a temporary folder deleted when the
-run ends. Gradio's own copies of uploads (in the system temporary folder) are deleted
-after 4 hours while it runs (long enough to review and grade again in one sitting), and
-all of them the next time the window starts. Results are written to the exam folder.
+The grader's output, starting with the equivalent command line, is under "Grader output"
+in the Prepare and Grade tabs. The page is served only to this computer (`127.0.0.1`),
+with no share link and Gradio's usage statistics off. The grader reads the exam
+folder's files where they are and writes its results there.
 
 ## Digit reader
 

@@ -1,10 +1,10 @@
 """A local browser window for the grader: omr-grader-gui (or python gui.py)
 
-Runs the grader with the options picked in the form. The page is served only
-to this computer (127.0.0.1), nothing is shared, and Gradio's usage statistics are
-off. Uploaded files are copied to a temporary folder for each run and deleted
-after it; results are written to the exam folder. The Review tab writes
-corrections.csv in the exam folder from clicks on the graded pages.
+Runs the grader with the options picked in the form, on the files in the exam
+folder (nothing is uploaded or copied). The page is served only to this computer
+(127.0.0.1), nothing is shared, and Gradio's usage statistics are off. Results are
+written to the exam folder. The Review tab writes corrections.csv in the exam folder
+from clicks on the graded pages.
 
 Needs gradio (pip install gradio) in addition to the grader's packages.
 """
@@ -15,10 +15,8 @@ import os
 import platform
 import re
 import shlex
-import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import cv2
@@ -61,35 +59,78 @@ def open_path(path):
     return f"Opened {path}"
 
 
-def files_of(value):
-    """Paths from a gr.File value (None, one path, or a list)."""
-    if not value:
+SCAN_TYPES = {".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff"}
+NO_BOOK = "(none)"
+
+
+def csv_header(path):
+    try:
+        with open(path, newline="", encoding="utf-8-sig") as f:
+            return next(csv.reader(f), [])
+    except (OSError, UnicodeDecodeError):
         return []
-    return [str(v) for v in (value if isinstance(value, list) else [value])]
 
 
-def stage(paths, folder):
-    """Copy uploads into one folder under their own names, so an exam's .aux file
-    sits next to its .tex (the grader uses it to check the question count)."""
-    out = []
-    for p in paths:
-        dst = Path(folder) / Path(p).name
-        shutil.copy(p, dst)
-        out.append(dst)
-    return out
+def folder_files(folder):
+    """The exam folder's files by role: scans, keys, LaTeX sources, gradebooks."""
+    d = exam_dir(folder)
+    if not d.is_dir():
+        return None
+    files = sorted(p for p in d.iterdir() if p.is_file() and not p.name.startswith("."))
+    tex = [p.name for p in files if p.suffix.lower() == ".tex"]
+    compiled = {Path(t).stem for t in tex}          # exam.pdf made from exam.tex
+    printed = ("key_sheet", "student_sheet")
+    scans = [p.name for p in files if p.suffix.lower() in SCAN_TYPES
+             and not any(w in p.stem.lower() for w in printed) and p.stem not in compiled]
+    key_csvs = [p.name for p in files if p.suffix.lower() == ".csv"
+                and csv_header(p)[:1] == ["version"]]
+    key_scans = [p.name for p in files if p.suffix.lower() in SCAN_TYPES
+                 and "key_sheet" in p.stem.lower()]
+    books = [p.name for p in files if p.suffix.lower() == ".csv"
+             and "SIS User ID" in csv_header(p)]
+    return {"dir": d, "scans": scans, "keys": key_csvs + tex + key_scans, "tex": tex,
+            "key_csvs": key_csvs, "books": books,
+            "corrections": (d / CORRECTIONS).exists()}
 
 
-def key_args(key_files, key_id, folder):
-    """--key options for the uploaded key files (.aux files only travel along)."""
-    keys = [p for p in stage(key_files, folder) if p.suffix.lower() != ".aux"]
-    if not keys:
-        raise gr.Error("Add a key: the exam .tex, a key CSV, or a scanned key sheet.")
-    args = []
-    for k in keys:
-        args += ["--key", str(k)]
-    if key_id.strip():
-        args += ["--key-id", key_id.strip()]
-    return args
+def found_text(f):
+    if f is None:
+        return "**This folder does not exist.** Check the path above."
+    parts = [f"scans: {', '.join(f['scans']) or 'none'}",
+             f"keys: {', '.join(f['keys']) or 'none'}",
+             f"gradebook: {', '.join(f['books']) or 'none'}"]
+    if f["corrections"]:
+        parts.append("corrections.csv (applied when grading)")
+    graded = (f["dir"] / "graded" / "results.csv").exists()
+    parts.append("graded: yes" if graded else "graded: not yet")
+    return "Found in this folder: " + "; ".join(parts) + "."
+
+
+def refresh(folder, scans_now=None, key_now=None, book_now=None, assignment_now=None,
+            source_now=None):
+    """Fill the file choices from the exam folder. Choices already made are kept while
+    their files are still there; otherwise the likely file is chosen."""
+    f = folder_files(folder)
+    if f is None:
+        empty = gr.update(choices=[], value=None)
+        return (found_text(f), gr.update(choices=[], value=[]), empty,
+                gr.update(choices=[NO_BOOK], value=NO_BOOK), empty, empty)
+    kept_scans = [s for s in (scans_now or []) if s in f["scans"]]
+    key = (key_now if key_now in f["keys"] else
+           "key.csv" if "key.csv" in f["keys"] else (f["keys"][0] if f["keys"] else None))
+    book = (book_now if book_now in f["books"] or (book_now == NO_BOOK and f["books"])
+            else f["books"][0] if len(f["books"]) == 1 else NO_BOOK)
+    columns = assignments(folder, book)
+    if book == book_now and assignment_now in columns.get("choices", []):
+        columns["value"] = assignment_now
+    source = f["tex"] + f["key_csvs"]
+    return (found_text(f),
+            gr.update(choices=f["scans"], value=kept_scans or f["scans"]),
+            gr.update(choices=f["keys"], value=key),
+            gr.update(choices=[NO_BOOK] + f["books"], value=book),
+            columns,
+            gr.update(choices=source, value=source_now if source_now in source
+                      else (source[0] if source else None)))
 
 
 def run(args):
@@ -102,13 +143,11 @@ def run(args):
     return shlex.join(["omr-grader"] + args), log, p.returncode == 0
 
 
-def assignments(gradebook):
-    """Assignment names in a Canvas gradebook export, for the dropdown."""
-    paths = files_of(gradebook)
-    if not paths:
+def assignments(folder, book):
+    """Assignment names in the chosen Canvas gradebook export, for the dropdown."""
+    if not book or book == NO_BOOK:
         return gr.update(choices=[], value=None)
-    with open(paths[0], newline="", encoding="utf-8-sig") as f:
-        header = next(csv.reader(f), [])
+    header = csv_header(exam_dir(folder) / book)
     names = [re.sub(r"\s*\(\d+\)\s*$", "", h).strip() for h in header
              if re.search(r"\(\d+\)\s*$", h)]
     return gr.update(choices=names, value=names[0] if len(names) == 1 else None)
@@ -132,32 +171,46 @@ def summary(rows, log):
     return "\n\n".join(lines)
 
 
-def grade(scans, key_files, key_id, gradebook, assignment, corrections, cancel, canceled,
-          num_questions, threshold, id_digits, handwriting, folder):
-    scans, keys = files_of(scans), files_of(key_files)
+def advanced_defaults(key_id, cancel, threshold, id_digits, handwriting):
+    """Gradio sends None for fields of an Advanced section that was never opened;
+    use the defaults then (in particular, handwriting stays on)."""
+    return ((key_id or ""), (cancel or ""),
+            g.MARK_T if threshold is None else threshold,
+            4 if id_digits in (None, "") else id_digits,
+            True if handwriting is None else handwriting)
+
+
+def grade(scans, key, key_id, book, assignment, cancel, canceled, num_questions,
+          threshold, id_digits, handwriting, folder):
+    key_id, cancel, threshold, id_digits, handwriting = advanced_defaults(
+        key_id, cancel, threshold, id_digits, handwriting)
+    canceled = canceled or "drop"
+    d = exam_dir(folder)
     if not scans:
-        raise gr.Error("Add the scanned sheets (PDFs or images).")
-    out = exam_dir(folder) / "graded"
-    with tempfile.TemporaryDirectory(prefix="omr_") as tmp:
-        args = [str(p) for p in stage(scans, tmp)]
-        args += key_args(keys, key_id, tmp)
-        args += ["--out", str(out), "--choices", str(len(g.CHOICES)), "--canceled", canceled,
-                 "--mark-threshold", f"{threshold:g}", "--id-digits", str(int(id_digits))]
-        if cancel.strip():
-            args += ["--cancel", cancel.replace(" ", "")]
-        if num_questions:
-            args += ["--num-questions", str(int(num_questions))]
-        if not handwriting:
-            args.append("--no-handwriting")
-        fix_file = (files_of(corrections) or
-                    [str(p) for p in [exam_dir(folder) / CORRECTIONS] if p.exists()])
-        if fix_file:
-            args += ["--corrections", fix_file[0]]
-        if files_of(gradebook):
-            if not assignment:
-                raise gr.Error("Pick the gradebook column to fill.")
-            args += ["--canvas", files_of(gradebook)[0], "--canvas-assignment", assignment]
-        command, log, ok = run(args)
+        raise gr.Error("Tick the scanned sheets to grade (click Refresh if you just "
+                       "added them to the exam folder).")
+    if not key:
+        raise gr.Error("Pick the answer key: key.csv, the exam .tex or a scanned key sheet.")
+    out = d / "graded"
+    args = [str(d / s) for s in scans] + ["--key", str(d / key)]
+    if key_id.strip() and key.lower().endswith(".tex"):
+        args += ["--key-id", key_id.strip()]
+    args += ["--out", str(out), "--choices", str(len(g.CHOICES)), "--canceled", canceled,
+             "--mark-threshold", f"{threshold:g}", "--id-digits", str(int(id_digits))]
+    if cancel.strip():
+        args += ["--cancel", cancel.replace(" ", "")]
+    if num_questions:
+        args += ["--num-questions", str(int(num_questions))]
+    if not handwriting:
+        args.append("--no-handwriting")
+    fix_file = d / CORRECTIONS
+    if fix_file.exists():
+        args += ["--corrections", str(fix_file)]
+    if book and book != NO_BOOK:
+        if not assignment:
+            raise gr.Error("Pick the gradebook column to fill.")
+        args += ["--canvas", str(d / book), "--canvas-assignment", assignment]
+    command, log, ok = run(args)
 
     log = f"$ {command}\n\n{log}"
     if not ok:
@@ -168,31 +221,38 @@ def grade(scans, key_files, key_id, gradebook, assignment, corrections, cancel, 
     cols = [c for c in TABLE_COLS if rows and c in rows[0]]
     table = [[r.get(c, "") for c in cols] for r in rows]
     flagged = [[r.get(c, "") for c in cols] for r in rows if r.get("flags")]
-    applied = f"\n\nCorrections applied from `{fix_file[0]}`." if fix_file else ""
+    applied = f"\n\nCorrections applied from `{fix_file}`." if fix_file.exists() else ""
     return (summary(rows, log) + applied + f"\n\nResults are in `{out}`.",
             gr.update(value=table, headers=cols), gr.update(value=flagged, headers=cols), log)
 
 
-def prepare(key_files, key_id, exam_name, course, cancel, folder, key_sheet, student_sheet):
+def prepare(source, key_id, exam_name, course, cancel, folder, key_sheet, student_sheet):
+    # Advanced fields never opened arrive as None: both sheets on, nothing canceled.
+    key_id, exam_name, course = key_id or "", exam_name or "", course or ""
+    cancel = cancel or ""
+    key_sheet = True if key_sheet is None else key_sheet
+    student_sheet = True if student_sheet is None else student_sheet
     out = exam_dir(folder)
-    tex = any(Path(p).suffix.lower() == ".tex" for p in files_of(key_files))
+    if not source:
+        raise gr.Error("Pick the exam .tex (or a key CSV) from the exam folder.")
+    tex = source.lower().endswith(".tex")
     if tex and (key_sheet or student_sheet) and not key_id.strip():
         raise gr.Error("Enter the key ID: it is bubbled on the printed sheets.")
-    with tempfile.TemporaryDirectory(prefix="omr_") as tmp:
-        args = key_args(files_of(key_files), key_id, tmp) + [
-            "--out", str(out), "--choices", str(len(g.CHOICES))]
-        if cancel.strip():
-            args += ["--cancel", cancel.replace(" ", "")]
-        if key_sheet or student_sheet:
-            if exam_name.strip():
-                args += ["--exam-name", exam_name.strip()]
-            if course.strip():
-                args += ["--course", course.strip()]
-        if key_sheet:
-            args += ["--key-sheet", str(out / "key_sheet.pdf")]
-        if student_sheet:
-            args += ["--student-sheet", str(out / "student_sheet.pdf")]
-        command, log, ok = run(args)
+    args = ["--key", str(out / source), "--out", str(out), "--choices", str(len(g.CHOICES))]
+    if tex and key_id.strip():
+        args += ["--key-id", key_id.strip()]
+    if cancel.strip():
+        args += ["--cancel", cancel.replace(" ", "")]
+    if key_sheet or student_sheet:
+        if exam_name.strip():
+            args += ["--exam-name", exam_name.strip()]
+        if course.strip():
+            args += ["--course", course.strip()]
+    if key_sheet:
+        args += ["--key-sheet", str(out / "key_sheet.pdf")]
+    if student_sheet:
+        args += ["--student-sheet", str(out / "student_sheet.pdf")]
+    command, log, ok = run(args)
     log = f"$ {command}\n\n{log}"
     key_rows = []
     if ok and (out / "key.csv").exists():
@@ -366,6 +426,7 @@ def corrections_table(fixes):
 def review_save(fixes, folder, id_digits, label=None, id_value="", version_value=""):
     """Write corrections.csv in the exam folder (including the ID and version boxes of
     the sheet on screen); returns (message, fixes)."""
+    id_digits = id_digits or 4   # None when the Grade tab's Advanced was never opened
     if label:
         fixes, _ = review_field(id_value or "", "id", label, fixes)
         fixes, _ = review_field(version_value or "", "version", label, fixes)
@@ -547,51 +608,106 @@ def key_save(folder, n, answers, key_id):
 
 def build():
     with gr.Blocks(title="Bubble-sheet grader", delete_cache=(1800, 4 * 3600)) as app:
-        gr.Markdown("# Bubble-sheet grader\nRuns on this computer only. "
-                    "Uploaded files are deleted after each run. "
+        gr.Markdown("# Bubble-sheet grader\nRuns on this computer only; it reads and writes "
+                    "the files in the exam folder. "
                     f"[Step-by-step guide]({GUIDE_URL}).")
         with gr.Row(equal_height=False):
             exam = gr.Textbox(label="Exam folder", value=str(Path.cwd()), scale=4,
                               lines=1, max_lines=1,
-                              info="Prepare exam writes the key and sheets here; grading "
-                                   "writes to its graded folder. In Finder, Option-Command-C "
-                                   "copies a folder's path.")
+                              info="The folder with the exam's files: scans, key or .tex, "
+                                   "gradebook. In Finder, Option-Command-C copies a "
+                                   "folder's path.")
             choices = gr.Radio([("4 (A-D)", 4), ("5 (A-E)", 5)], value=4, scale=1,
                                label="Choices per question",
                                info="Which answer sheet the exam uses; every tab follows it.")
-        with gr.Tab("Grade"):
+        with gr.Row(equal_height=False):
+            found = gr.Markdown()
+            refresh_btn = gr.Button("Refresh", scale=0, min_width=100)
+
+        # ---- 1 Prepare exam ------------------------------------------------------
+        with gr.Tab("1 Prepare exam"):
+            gr.Markdown("Make the key from the exam LaTeX (or a key CSV), and the sheets "
+                        "to print. Everything is written to the exam folder.")
             with gr.Row():
                 with gr.Column():
-                    scans = gr.File(label="Scanned sheets (PDF or images)", file_count="multiple",
-                                    file_types=[".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff"])
-                    keys = gr.File(label="Answer key: exam .tex (and its .aux), key CSV, "
-                                         "or scanned key sheet", file_count="multiple",
-                                   file_types=[".tex", ".aux", ".csv", ".pdf", ".png", ".jpg"])
-                    key_id = gr.Textbox(label="Key ID for a .tex key (optional)",
-                                        placeholder="e.g. 322; leave empty to grade every "
-                                                    "sheet with the .tex key")
+                    p_source = gr.Dropdown(label="Exam .tex or key CSV (in the exam folder)",
+                                           choices=[])
+                    p_id = gr.Textbox(label="Key ID (3 digits, bubbled on the sheets)",
+                                      placeholder="e.g. 322")
                 with gr.Column():
-                    book = gr.File(label="Canvas gradebook export (optional)",
-                                   file_types=[".csv"])
+                    p_exam = gr.Textbox(label="Exam name", placeholder="Exam 2")
+                    p_course = gr.Textbox(label="Course", placeholder="CSE4001 Fall 2026")
+            with gr.Accordion("Advanced", open=False):
+                with gr.Row():
+                    p_cancel = gr.Textbox(label="Cancel questions", placeholder="5,12")
+                    p_key_sheet = gr.Checkbox(label="Key sheet (answers bubbled)", value=True)
+                    p_student_sheet = gr.Checkbox(label="Student sheet to print", value=True)
+            p_go = gr.Button("Make key and sheets", variant="primary")
+            p_status = gr.Markdown()
+            with gr.Row():
+                p_open = gr.Button("Open exam folder")
+                p_msg = gr.Markdown()
+            p_table = gr.Dataframe(headers=["version", "questions", "answers"],
+                                   interactive=False)
+            with gr.Accordion("Grader output", open=False):
+                p_log = gr.Textbox(lines=10, show_label=False)
+
+        # ---- 1b Key by clicking --------------------------------------------------
+        with gr.Tab("1b Key by clicking"):
+            gr.Markdown(
+                "For an exam that is not in LaTeX: make the answer key by clicking. Click "
+                "the correct bubble for each question (click again to undo), or the "
+                "question number to cancel it. Click the Key field's bubbles, or type "
+                "below, to set the key ID. \"Save key\" writes this version to `key.csv` "
+                "in the exam folder; then use 1 Prepare exam to print the sheets.")
+            with gr.Row():
+                k_n = gr.Number(label="Number of questions", value=100, precision=0,
+                                minimum=1, maximum=len(g.ANS_X) * len(g.ANS_Y))
+                k_id = gr.Textbox(label="Key ID (3 digits)", value="???")
+                k_load = gr.Button("Load key.csv")
+                k_clear = gr.Button("Clear")
+            with gr.Row():
+                with gr.Column(scale=3):
+                    k_img = gr.Image(value=key_draw(100, {}, "???"), label="Click a bubble",
+                                     interactive=False, type="numpy", height=1000)
+                with gr.Column(scale=1):
+                    k_table = gr.Dataframe(value=key_table(100, {}),
+                                           headers=["questions", "answers"],
+                                           interactive=False, label="Key")
+                    k_save = gr.Button("Save key", variant="primary")
+                    k_msg = gr.Markdown(key_status(100, {}, "???"))
+            k_answers = gr.State({})
+
+        # ---- 2 Grade -------------------------------------------------------------
+        with gr.Tab("2 Grade"):
+            with gr.Row():
+                with gr.Column():
+                    scans = gr.CheckboxGroup(label="Scanned sheets (in the exam folder)",
+                                             choices=[])
+                    key = gr.Dropdown(label="Answer key", choices=[])
+                with gr.Column():
+                    book = gr.Dropdown(label="Canvas gradebook export", choices=[NO_BOOK],
+                                       value=NO_BOOK)
                     assignment = gr.Dropdown(label="Gradebook column to fill", choices=[],
                                              allow_custom_value=True)
-                    corrections = gr.File(
-                        label="Corrections (optional): CSV of page,question,answer, e.g. "
-                              "students.pdf#p2,5,C (see the guide)", file_types=[".csv"])
-                    cancel = gr.Textbox(label="Cancel questions (optional)",
-                                        placeholder="5,12  or per version: 322:5,117:9")
-                    canceled = gr.Radio([("Leave out of the total", "drop"),
-                                         ("Give everyone the point", "credit")],
-                                        value="drop", label="Canceled questions")
-            with gr.Accordion("More options", open=False):
+            with gr.Row():
+                cancel = gr.Textbox(label="Cancel questions (optional)",
+                                    placeholder="5,12  or per version: 322:5,117:9")
+                canceled = gr.Radio([("Leave out of the total", "drop"),
+                                     ("Give everyone the point", "credit")],
+                                    value="drop", label="Canceled questions")
+            with gr.Accordion("Advanced", open=False):
                 with gr.Row():
+                    key_id = gr.Textbox(label="Key ID for a .tex key",
+                                        placeholder="empty: the .tex key grades every sheet")
                     nq = gr.Number(label="Number of questions (empty: key length)",
                                    precision=0, value=None)
+                    digits = gr.Number(label="Student ID digits", value=4, precision=0,
+                                       minimum=1, maximum=6)
+                with gr.Row():
                     thr = gr.Slider(0.2, 0.5, value=0.35, step=0.01,
                                     label="Mark threshold (lower picks up lighter marks; "
                                           "keep above 0.22)")
-                    digits = gr.Number(label="Student ID digits", value=4, precision=0,
-                                       minimum=1, maximum=6)
                     hand = gr.Checkbox(label="Read handwritten ID digits when bubbles "
                                              "are blank", value=True)
             go = gr.Button("Grade", variant="primary")
@@ -607,21 +723,13 @@ def build():
             with gr.Accordion("Grader output", open=False):
                 log = gr.Textbox(lines=14, show_label=False)
 
-            book.change(assignments, book, assignment)
-            go.click(grade, [scans, keys, key_id, book, assignment, corrections, cancel,
-                             canceled, nq,
-                             thr, digits, hand, exam],
-                     [status, table, flagged, log])
-            open_review.click(lambda d: open_path(exam_dir(d) / "graded" / "review.pdf"),
-                              exam, open_msg)
-            open_folder.click(lambda d: open_path(exam_dir(d) / "graded"), exam, open_msg)
-
-        with gr.Tab("Review"):
+        # ---- 3 Review ------------------------------------------------------------
+        with gr.Tab("3 Review"):
             gr.Markdown(
                 "Click the bubble the student meant to set that answer, or the question "
                 "number to clear a stray mark; click the same place again to undo. The "
-                "corrections are saved to `corrections.csv` in the exam folder, and the "
-                "Grade tab applies that file whenever its Corrections box is empty.")
+                "corrections are saved to `corrections.csv` in the exam folder, and grading "
+                "applies that file.")
             with gr.Row():
                 r_load = gr.Button("Load graded sheets")
                 r_flagged = gr.Checkbox(label="Only sheets with flags or corrections",
@@ -643,135 +751,100 @@ def build():
                     r_msg = gr.Markdown()
             r_pages, r_n, r_fixes = gr.State([]), gr.State(0), gr.State({})
 
-            def load(folder, flagged_only):
-                dd, pages, n, fixes, msg = review_load(folder, flagged_only)
-                return dd, pages, n, fixes, corrections_table(fixes), msg
+        # ---- Events --------------------------------------------------------------
+        grade_inputs = [scans, key, key_id, book, assignment, cancel, canceled, nq, thr,
+                        digits, hand]
+        files_out = [found, scans, key, book, assignment, p_source]
+        files_in = [exam, scans, key, book, assignment, p_source]   # keep what was chosen
 
-            def must_be_loaded(pages):
-                if not pages:   # else an empty list would replace the saved file
-                    raise gr.Error("Click \"Load graded sheets\" first, so the "
-                                   "corrections already saved are kept.")
+        # A different exam folder starts fresh, with the likely files chosen; Refresh
+        # (and the refreshes after each action) keep what was already chosen.
+        for event in (exam.submit, exam.blur):
+            event(refresh, exam, files_out)
+        refresh_btn.click(refresh, files_in, files_out)
+        book.change(assignments, [exam, book], assignment)
 
-            def save(fixes, folder, id_digits, label, id_value, version_value, pages):
-                must_be_loaded(pages)
-                msg, fixes = review_save(fixes, folder, id_digits, label, id_value,
-                                         version_value)
-                return msg, fixes, corrections_table(fixes)
+        p_go.click(prepare, [p_source, p_id, p_exam, p_course, p_cancel, exam,
+                             p_key_sheet, p_student_sheet],
+                   [p_status, p_table, p_log]).then(refresh, files_in, files_out)
+        p_open.click(lambda d: open_path(exam_dir(d)), exam, p_msg)
 
-            def regrade(fixes, pages, folder, flagged_only, label, id_value, version_value,
-                        *grade_inputs):
-                must_be_loaded(pages)
-                msg, fixes = review_save(fixes, folder, grade_inputs[10], label, id_value,
-                                         version_value)
-                # grade with the file just saved, not one left in the upload box
-                inputs = list(grade_inputs)
-                inputs[5] = None
-                status, tbl, flg, lg = grade(*inputs, folder)
-                dd, pages, n, _, _ = review_load(folder, flagged_only, fixes)
-                dd["value"] = label   # stay on the same sheet, showing the new page
-                img, id_value, version_value, info = review_show(label, pages, fixes, folder)
-                return (status, tbl, flg, lg, dd, pages, n, fixes, corrections_table(fixes),
-                        img, id_value, version_value, info,
-                        msg + " Graded again; the Grade tab has the new results.")
+        k_img.select(key_click, [k_n, k_answers, k_id],
+                     [k_img, k_table, k_id, k_msg, k_answers])
+        k_n.change(lambda n, a, i: key_view(n, a, i), [k_n, k_answers, k_id],
+                   [k_img, k_table, k_id, k_msg])
+        for event in (k_id.blur, k_id.submit):
+            event(key_typed_id, [k_id, k_n, k_answers], [k_img, k_table, k_id, k_msg])
+        k_load.click(key_load, [exam, k_id], [k_n, k_answers, k_img, k_table, k_id, k_msg])
+        k_clear.click(lambda n: ({}, *key_view(n, {}, "???", "Cleared.")), k_n,
+                      [k_answers, k_img, k_table, k_id, k_msg])
+        k_save.click(key_save, [exam, k_n, k_answers, k_id], k_msg).then(
+            refresh, files_in, files_out)
 
-            r_load.click(load, [exam, r_flagged],
-                         [r_page, r_pages, r_n, r_fixes, r_table, r_msg])
-            r_flagged.change(lambda f, fl, fx: review_load(f, fl, fx)[0],
-                             [exam, r_flagged, r_fixes], r_page)
-            r_page.change(review_show, [r_page, r_pages, r_fixes, exam],
-                          [r_img, r_id, r_version, r_info])
-            r_img.select(review_click, [r_page, r_pages, r_fixes, r_n, exam],
-                         [r_img, r_fixes, r_table, r_msg])
-            for box, what in [(r_id, "id"), (r_version, "version")]:
-                for event in (box.blur, box.submit):   # leaving the box, or Enter
-                    event(lambda v, l, f, w=what: review_field(v, w, l, f),
-                          [box, r_page, r_fixes], [r_fixes, r_table])
-            r_save.click(save, [r_fixes, exam, digits, r_page, r_id, r_version, r_pages],
-                         [r_msg, r_fixes, r_table])
-            r_regrade.click(
-                regrade,
-                [r_fixes, r_pages, exam, r_flagged, r_page, r_id, r_version, scans, keys,
-                 key_id,
-                 book, assignment, corrections, cancel, canceled, nq, thr, digits, hand],
-                [status, table, flagged, log, r_page, r_pages, r_n, r_fixes, r_table,
-                 r_img, r_id, r_version, r_info, r_msg])
+        go.click(grade, grade_inputs + [exam], [status, table, flagged, log]).then(
+            refresh, files_in, files_out)
+        open_review.click(lambda d: open_path(exam_dir(d) / "graded" / "review.pdf"),
+                          exam, open_msg)
+        open_folder.click(lambda d: open_path(exam_dir(d) / "graded"), exam, open_msg)
 
-        with gr.Tab("Key"):
-            gr.Markdown(
-                "Make the answer key by clicking, for an exam that is not in LaTeX. Click "
-                "the correct bubble for each question (click again to undo), or the "
-                "question number to cancel it. Click the Key field's bubbles, or type "
-                "below, to set the key ID. \"Save key\" writes this version to `key.csv` "
-                "in the exam folder; the Prepare exam tab can then print the sheets.")
-            with gr.Row():
-                k_n = gr.Number(label="Number of questions", value=100, precision=0,
-                                minimum=1, maximum=len(g.ANS_X) * len(g.ANS_Y))
-                k_id = gr.Textbox(label="Key ID (3 digits)", value="???")
-                k_load = gr.Button("Load key.csv")
-                k_clear = gr.Button("Clear")
-            with gr.Row():
-                with gr.Column(scale=3):
-                    k_img = gr.Image(value=key_draw(100, {}, "???"), label="Click a bubble",
-                                     interactive=False, type="numpy", height=1000)
-                with gr.Column(scale=1):
-                    k_table = gr.Dataframe(value=key_table(100, {}),
-                                           headers=["questions", "answers"],
-                                           interactive=False, label="Key")
-                    k_save = gr.Button("Save key", variant="primary")
-                    k_msg = gr.Markdown(key_status(100, {}, "???"))
-            k_answers = gr.State({})
+        def load(folder, flagged_only):
+            dd, pages, n, fixes, msg = review_load(folder, flagged_only)
+            return dd, pages, n, fixes, corrections_table(fixes), msg
 
-            k_img.select(key_click, [k_n, k_answers, k_id],
-                         [k_img, k_table, k_id, k_msg, k_answers])
-            k_n.change(lambda n, a, i: key_view(n, a, i), [k_n, k_answers, k_id],
-                       [k_img, k_table, k_id, k_msg])
-            for event in (k_id.blur, k_id.submit):
-                event(key_typed_id, [k_id, k_n, k_answers], [k_img, k_table, k_id, k_msg])
-            k_load.click(key_load, [exam, k_id],
-                         [k_n, k_answers, k_img, k_table, k_id, k_msg])
-            k_clear.click(lambda n: ({}, *key_view(n, {}, "???", "Cleared.")), k_n,
-                          [k_answers, k_img, k_table, k_id, k_msg])
-            k_save.click(key_save, [exam, k_n, k_answers, k_id], k_msg)
+        def must_be_loaded(pages):
+            if not pages:   # else an empty list would replace the saved file
+                raise gr.Error("Click \"Load graded sheets\" first, so the "
+                               "corrections already saved are kept.")
 
-        with gr.Tab("Prepare exam"):
-            gr.Markdown("Make the key from the exam LaTeX (or a CSV), and the sheets to print.")
-            with gr.Row():
-                with gr.Column():
-                    p_keys = gr.File(label="Exam .tex (and its .aux) or key CSV",
-                                     file_count="multiple", file_types=[".tex", ".aux", ".csv"])
-                    p_id = gr.Textbox(label="Key ID (3 digits, bubbled on the sheets)",
-                                      placeholder="e.g. 322")
-                    p_cancel = gr.Textbox(label="Cancel questions (optional)",
-                                          placeholder="5,12")
-                with gr.Column():
-                    p_exam = gr.Textbox(label="Exam name", placeholder="Exam 2")
-                    p_course = gr.Textbox(label="Course", placeholder="CSE4001 Fall 2026")
-                    p_key_sheet = gr.Checkbox(label="Key sheet (answers bubbled)", value=True)
-                    p_student_sheet = gr.Checkbox(label="Student sheet to print", value=True)
-            p_go = gr.Button("Make key and sheets", variant="primary")
-            p_status = gr.Markdown()
-            with gr.Row():
-                p_open = gr.Button("Open exam folder")
-                p_msg = gr.Markdown()
-            p_table = gr.Dataframe(headers=["version", "questions", "answers"],
-                                   interactive=False)
-            with gr.Accordion("Grader output", open=False):
-                p_log = gr.Textbox(lines=10, show_label=False)
+        def save(fixes, folder, id_digits, label, id_value, version_value, pages):
+            must_be_loaded(pages)
+            msg, fixes = review_save(fixes, folder, id_digits, label, id_value,
+                                     version_value)
+            return msg, fixes, corrections_table(fixes)
 
-            p_go.click(prepare, [p_keys, p_id, p_exam, p_course, p_cancel, exam,
-                                 p_key_sheet, p_student_sheet],
-                       [p_status, p_table, p_log])
-            p_open.click(lambda d: open_path(exam_dir(d)), exam, p_msg)
+        def regrade(fixes, pages, folder, flagged_only, label, id_value, version_value,
+                    *grade_args):
+            must_be_loaded(pages)
+            msg, fixes = review_save(fixes, folder, grade_args[9], label, id_value,
+                                     version_value)
+            status_, tbl, flg, lg = grade(*grade_args, folder)
+            dd, pages, n, _, _ = review_load(folder, flagged_only, fixes)
+            dd["value"] = label   # stay on the same sheet, showing the new page
+            img, id_value, version_value, info = review_show(label, pages, fixes, folder)
+            return (status_, tbl, flg, lg, dd, pages, n, fixes, corrections_table(fixes),
+                    img, id_value, version_value, info,
+                    msg + " Graded again; the Grade tab has the new results.")
+
+        r_load.click(load, [exam, r_flagged], [r_page, r_pages, r_n, r_fixes, r_table, r_msg])
+        r_flagged.change(lambda f, fl, fx: review_load(f, fl, fx)[0],
+                         [exam, r_flagged, r_fixes], r_page)
+        r_page.change(review_show, [r_page, r_pages, r_fixes, exam],
+                      [r_img, r_id, r_version, r_info])
+        r_img.select(review_click, [r_page, r_pages, r_fixes, r_n, exam],
+                     [r_img, r_fixes, r_table, r_msg])
+        for box, what in [(r_id, "id"), (r_version, "version")]:
+            for event in (box.blur, box.submit):   # leaving the box, or Enter
+                event(lambda v, l, f, w=what: review_field(v, w, l, f),
+                      [box, r_page, r_fixes], [r_fixes, r_table])
+        r_save.click(save, [r_fixes, exam, digits, r_page, r_id, r_version, r_pages],
+                     [r_msg, r_fixes, r_table]).then(refresh, files_in, files_out)
+        r_regrade.click(
+            regrade,
+            [r_fixes, r_pages, exam, r_flagged, r_page, r_id, r_version] + grade_inputs,
+            [status, table, flagged, log, r_page, r_pages, r_n, r_fixes, r_table,
+             r_img, r_id, r_version, r_info, r_msg])
 
         # The choices setting: the grader's layout follows it, and the Key tab redraws.
-        # (On page load the setting is back at its default, so the layout is reset too.)
+        # On page load the setting is back at its default, so the layout is reset too,
+        # and the file lists are filled from the exam folder.
         def set_layout(n, k_count, k_ans, k_key):
             g.set_choices(int(n))
             return key_view(k_count, k_ans, k_key, f"Sheet with {int(n)} choices.")
 
         choices.change(set_layout, [choices, k_n, k_answers, k_id],
                        [k_img, k_table, k_id, k_msg])
-        app.load(set_layout, [choices, k_n, k_answers, k_id], [k_img, k_table, k_id, k_msg])
+        app.load(set_layout, [choices, k_n, k_answers, k_id],
+                 [k_img, k_table, k_id, k_msg]).then(refresh, exam, files_out)
     return app
 
 
