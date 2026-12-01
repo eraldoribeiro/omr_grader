@@ -130,6 +130,19 @@ omr-grader --key 322=exam2_a.tex --key 117=exam2_b.tex --exam-name "Exam 2" \
 Each PDF then has one page per version, and `key.csv` one line per version. When
 grading, each sheet is graded with the key whose ID the student bubbled.
 
+### Five choices (A-E)
+
+The default sheet has choices A-D. For questions with five choices, use the 5-choice
+sheet: add `--choices 5` to every command of the exam (making the key and sheets,
+grading, printing). The student sheet and key sheet are then printed on
+`Sheet100QA5.pdf`, a `\correctchoice` on the fifth choice reads as E, and keys and
+corrections accept E. In the window, set "Choices per question" at the top to 5; every
+tab follows it.
+
+Keep one exam on one sheet: if 5-choice scans are graded with the 4-choice setting (or
+the other way round), the grader recognizes the sheet and skips each page with the flag
+`5-choice sheet; grade it with --choices 5`.
+
 ### Without LaTeX
 
 - **A key CSV written by hand**, one line per version; `X` cancels a question:
@@ -195,7 +208,8 @@ Check the first lines:
   ID in the corrections file (section 7).
 - The key lines say how many questions are graded and which are canceled.
 
-In the window: **Grade** tab, with the same exam folder at the top. Add `scans.pdf`,
+In the window: **Grade** tab, with the same exam folder (and "Choices per question")
+at the top. Add `scans.pdf`,
 `key.csv` and `gradebook.csv`, pick "Exam 2" in the column dropdown (it lists the
 gradebook's assignments), and click "Grade". The results go to `exam2/graded`. The
 summary shows the mean, median and range, then the sheets to check and all sheets.
@@ -314,6 +328,7 @@ Version and page:
 | `version 3?2 unreadable, used 322` | The Key bubbles could not be read and there is only one key, so it was used. | Nothing, if there is only one version. |
 | `unknown version` | The Key bubbles name a version with no key. The sheet is skipped. | Read the version on the page. Set it in the corrections file, or add its key. |
 | `unreadable: ...` | The page could not be lined up, usually because a corner square is missing or covered. | Re-scan the page without cropping. |
+| `5-choice sheet; grade it with --choices 5` | The page was printed on the other sheet (5 choices, graded with 4; or the reverse, `4-choice sheet; grade it with --choices 4`). Skipped. | Grade those scans with the matching `--choices` (window: "Choices per question"). |
 
 Corrections (with `--corrections`, section 7):
 
@@ -360,8 +375,8 @@ students.pdf#p3,7,C
 students.pdf#p6,id,900163040
 ```
 
-- A question number with `A` to `D` sets that answer, for a very light mark, a forgotten
-  bubble or a poor erasure; `-` clears a stray mark.
+- A question number with `A` to `D` (or `E` on the 5-choice sheet) sets that answer, for
+  a very light mark, a forgotten bubble or a poor erasure; `-` clears a stray mark.
 - `id` sets the student ID: the last four digits, or the full SIS User ID when two
   students share the last four (as above).
 - `version` sets the 3-digit key ID.

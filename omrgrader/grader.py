@@ -43,13 +43,21 @@ FIDUCIALS = np.array([
     [105.5, 2158.5], [1547.5, 2158.5],
 ], dtype=np.float32)
 
-CHOICES = "ABCD"
-ANS_X = [  # four column groups, choice A..D in each
+# Two answer layouts share everything else (alignment squares, ID and Key fields):
+# 4 choices (Sheet100QA4.pdf, the default) and 5 choices (Sheet100QA5.pdf, made from
+# it by make_sheet5.py, same bubble size and spacing, wider columns).
+ANS_X4 = [  # four column groups, choice A..D in each
     [410.0, 454.5, 499.0, 543.5],
     [643.5, 688.0, 732.5, 777.0],
     [877.0, 921.5, 965.5, 1010.0],
     [1110.0, 1154.5, 1199.0, 1243.5],
 ]
+ANS_X5 = [[a + i * 44.5 for i in range(5)] for a in (326.0, 616.0, 906.0, 1196.0)]
+LAYOUTS = {4: {"choices": "ABCD", "ans_x": ANS_X4, "template": "Sheet100QA4.pdf"},
+           5: {"choices": "ABCDE", "ans_x": ANS_X5, "template": "Sheet100QA5.pdf"}}
+
+CHOICES = "ABCD"   # the layout in use; set_choices() switches it
+ANS_X = ANS_X4
 ANS_Y = [  # 25 rows, in five blocks of five
     854.0, 893.0, 931.5, 970.5, 1009.5,
     1093.0, 1131.5, 1170.5, 1209.5, 1248.5,
@@ -70,9 +78,17 @@ RELATIVE_T = 0.6     # among marked bubbles, keep those >= 0.6 x the darkest
 
 
 def question_center(q, c):
-    """Template center of choice c (0..3) for question q (1..100)."""
+    """Template center of choice c (0..3, or 0..4) for question q (1..100)."""
     col, row = divmod(q - 1, 25)
     return ANS_X[col][c], ANS_Y[row]
+
+
+def set_choices(n):
+    """Use the n-choice sheet (4 or 5): its letters, bubble positions and template."""
+    global CHOICES, ANS_X, DEFAULT_TEMPLATE
+    layout = LAYOUTS[n]
+    CHOICES, ANS_X = layout["choices"], layout["ans_x"]
+    DEFAULT_TEMPLATE = Path(__file__).resolve().parent / layout["template"]
 
 
 # ---------------------------------------------------------------------------
@@ -173,6 +189,8 @@ def is_upside_down(warped):
 # ---------------------------------------------------------------------------
 _yy, _xx = np.mgrid[-15:16, -15:16]
 _INNER = (_xx ** 2 + _yy ** 2) <= (BUBBLE_R - 4.5) ** 2  # skip printed outline
+_RING = (((_xx ** 2 + _yy ** 2) >= (BUBBLE_R - 2.5) ** 2)
+         & ((_xx ** 2 + _yy ** 2) <= (BUBBLE_R + 0.5) ** 2))  # the printed outline
 
 
 def darkness(norm, x, y):
@@ -197,6 +215,23 @@ def pick(scores):
     return [i for i, s in enumerate(scores) if s >= MARK_T and s >= RELATIVE_T * top]
 
 
+def layout_score(norm, ans_x):
+    """Mean darkness on the outline ring of every bubble of a layout. Highest for the
+    layout the sheet was printed with, whose rings lie on the printed outlines."""
+    vals = []
+    for col in ans_x:
+        for x in col:
+            for y in ANS_Y:
+                cx, cy = int(round(x)), int(round(y))
+                vals.append(norm[cy - 15:cy + 16, cx - 15:cx + 16][_RING].mean())
+    return float(np.mean(vals))
+
+
+def sheet_choices(norm):
+    """Which layout (4 or 5 choices) the sheet was printed with."""
+    return max(LAYOUTS, key=lambda n: layout_score(norm, LAYOUTS[n]["ans_x"]))
+
+
 def read_digits(norm, xs):
     """Read a column-per-digit grid; '?' for blank or ambiguous columns."""
     out = ""
@@ -211,7 +246,7 @@ def read_sheet(img, num_questions=100):
     norm = normalize(warped)
     answers, top = [], []
     for q in range(1, num_questions + 1):
-        scores = [darkness(norm, *question_center(q, c)) for c in range(4)]
+        scores = [darkness(norm, *question_center(q, c)) for c in range(len(CHOICES))]
         top.append(max(scores))
         sel = pick(scores)
         if not sel:
@@ -226,6 +261,7 @@ def read_sheet(img, num_questions=100):
         "answers": "".join(answers),
         "top": top,  # darkest bubble per question
         "warped": warped,
+        "choices": sheet_choices(norm),  # the layout it was printed with
     }
 
 
@@ -318,6 +354,9 @@ def load_keys(spec):
     elif path.suffix.lower() in {".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff"}:
         for label, img in load_pages(path):
             sheet = read_sheet(img)
+            if sheet["choices"] != len(CHOICES):
+                raise ValueError(f"{label}: this key sheet has {sheet['choices']} choices "
+                                 f"per question; use --choices {sheet['choices']}")
             if "?" in sheet["version"]:
                 raise ValueError(f"{label}: cannot read the key version")
             ans = sheet["answers"].rstrip("-")
@@ -423,7 +462,8 @@ def annotate(warped, answers, key, correct, header, by_hand=()):
     for q, (a, k, ok) in enumerate(zip(answers, key, correct), start=1):
         if ok is None:
             x, y = question_center(q, 0)
-            cv2.line(out, (int(x) - 20, int(y)), (int(question_center(q, 3)[0]) + 20, int(y)),
+            cv2.line(out, (int(x) - 20, int(y)),
+                     (int(question_center(q, len(CHOICES) - 1)[0]) + 20, int(y)),
                      gray, 2)
             continue
         if k in CHOICES:
@@ -550,7 +590,7 @@ def write_sheets(template, out_path, sheets):
         if s.get("answers") is not None:
             _fit_text(page, *FIELDS["name"][:2], FIELDS["name"][2], "ANSWER KEY")
             for q, a in enumerate(s["answers"], start=1):
-                for c in (range(4) if a == CANCELED else [CHOICES.index(a)]):
+                for c in (range(len(CHOICES)) if a == CANCELED else [CHOICES.index(a)]):
                     _bubble(page, *question_center(q, c))
     doc.save(out_path, garbage=3, deflate=True)
 
@@ -617,6 +657,9 @@ def main(argv=None):
                     help="number of Student ID digits (default 4); they are read from the right-hand columns, where the 4-digit sheet prints them")
     ap.add_argument("--no-handwriting", action="store_true",
                     help="do not read the handwritten ID boxes")
+    ap.add_argument("--choices", type=int, choices=sorted(LAYOUTS), default=4,
+                    help="answer choices per question: 4 (A-D, Sheet100QA4.pdf, the "
+                         "default) or 5 (A-E, Sheet100QA5.pdf)")
     ap.add_argument("--corrections", metavar="CSV",
                     help="answers, IDs or versions set by hand, lines 'page,question,answer' "
                          "(page as in results.csv, e.g. scans.pdf#p2; question 1-100, id or "
@@ -637,9 +680,12 @@ def main(argv=None):
     sheets.add_argument("--course", help="text for the Class field, e.g. 'CSE4001 Fall 2026'")
     sheets.add_argument("--key-id", help="3-digit key ID for a key that has none "
                                          "(a .tex key given without VERSION=)")
-    sheets.add_argument("--template", default=str(DEFAULT_TEMPLATE),
-                        help="blank sheet PDF (default: the Sheet100QA4.pdf that comes with the grader)")
+    sheets.add_argument("--template",
+                        help="blank sheet PDF (default: Sheet100QA4.pdf, or Sheet100QA5.pdf "
+                             "with --choices 5, both of which come with the grader)")
     args = ap.parse_args(argv)
+    set_choices(args.choices)
+    args.template = args.template or str(DEFAULT_TEMPLATE)
 
     MARK_T = args.mark_threshold
     hw_reader = None if args.no_handwriting else hw.reader()
@@ -679,6 +725,8 @@ def main(argv=None):
     keys = apply_cancels(keys, args.cancel)
     for v, k in keys.items():
         bad = set(k) - set(CHOICES + CANCELED)
+        if bad == {"E"}:
+            sys.exit(f"key {v} has E answers; for a 5-choice sheet add --choices 5")
         if bad:
             sys.exit(f"key {v}: unexpected characters {sorted(bad)}")
     n = args.num_questions or max(len(k) for k in keys.values())
@@ -729,6 +777,14 @@ def main(argv=None):
             except Exception as e:  # noqa: BLE001 - report and keep going
                 print(f"{label}: FAILED ({e})")
                 rows.append({"page": label, "flags": f"unreadable: {e}"})
+                continue
+
+            # A sheet printed with the other layout would be read in the wrong places.
+            if sheet["choices"] != len(CHOICES):
+                k = sheet["choices"]
+                print(f"{label}: this is a {k}-choice sheet; skipped (grade with --choices {k})")
+                rows.append({"page": label, "flags": f"{k}-choice sheet; grade it with "
+                                                     f"--choices {k}"})
                 continue
 
             # The ID is in the right-hand --id-digits of the six column positions: the

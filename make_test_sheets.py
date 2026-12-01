@@ -1,12 +1,13 @@
 """Make synthetic filled sheets for testing the grader.
 
-python make_test_sheets.py [--key KEY.csv] [TEMPLATE.pdf] OUTDIR
+python make_test_sheets.py [--key KEY.csv] [--choices 5] [TEMPLATE.pdf] OUTDIR
 
 Writes OUTDIR/students.pdf (six filled sheets) and OUTDIR/truth.csv (the answers
 and scores drawn on them). Without --key it makes up two 40-question keys and
 also writes OUTDIR/keys.csv and a filled key sheet, OUTDIR/key_sheet.pdf. With
 --key the sheets answer that key (e.g. the key.csv made from example/exam.tex),
-cycling through its versions. TEMPLATE defaults to the grader's blank sheet.
+cycling through its versions. With --choices 5 the sheets have choices A-E.
+TEMPLATE defaults to the grader's blank sheet for that number of choices.
 
 The student IDs are fixed (STUDENT_IDS) so they match example/gradebook.csv.
 """
@@ -93,13 +94,13 @@ def main(template, outdir, key=None):
             raise SystemExit(f"{key}: needs at least 9 questions for the test cases")
     else:
         n = 40
-        keys = {v: "".join(RNG.choice(list("ABCD"), n)) for v in ["322", "117"]}
+        keys = {v: "".join(RNG.choice(list(g.CHOICES), n)) for v in ["322", "117"]}
 
         # Key sheet for version 117.
         key_img = base.copy()
         set_version(key_img, "117")
         for q, a in enumerate(keys["117"], 1):
-            fill(key_img, *g.question_center(q, "ABCD".index(a)), level=20)
+            fill(key_img, *g.question_center(q, g.CHOICES.index(a)), level=20)
         to_pdf([distort(key_img)], outdir / "key_sheet.pdf")
 
         with open(outdir / "keys.csv", "w") as f:
@@ -118,9 +119,9 @@ def main(template, outdir, key=None):
         answers = []
         for q in range(1, n + 1):
             correct = keys[version][q - 1]
-            if correct not in "ABCD":   # canceled question: any answer
-                correct = RNG.choice(list("ABCD"))
-            a = correct if RNG.random() < 0.7 else RNG.choice(list("ABCD"))
+            if correct not in g.CHOICES:   # canceled question: any answer
+                correct = RNG.choice(list(g.CHOICES))
+            a = correct if RNG.random() < 0.7 else RNG.choice(list(g.CHOICES))
             if s == 1 and q == 5:       # blank
                 answers.append("-")
                 continue
@@ -129,11 +130,11 @@ def main(template, outdir, key=None):
                 answers.append("*")
                 continue
             if s == 3 and q == 9:       # erased answer, then a new one
-                wrong = "ABCD"[("ABCD".index(a) + 1) % 4]
-                fill(img, *g.question_center(q, "ABCD".index(wrong)))
-                erase(img, *g.question_center(q, "ABCD".index(wrong)))
+                wrong = g.CHOICES[(g.CHOICES.index(a) + 1) % len(g.CHOICES)]
+                fill(img, *g.question_center(q, g.CHOICES.index(wrong)))
+                erase(img, *g.question_center(q, g.CHOICES.index(wrong)))
             # pencil darkness and sloppy partial fills vary by student
-            fill(img, *g.question_center(q, "ABCD".index(a)),
+            fill(img, *g.question_center(q, g.CHOICES.index(a)),
                  level=RNG.uniform(30, 120), partial=RNG.uniform(0.8, 1.05))
             answers.append(a)
         score = sum(a == k for a, k in zip(answers, keys[version]))
@@ -152,8 +153,12 @@ if __name__ == "__main__":
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("paths", nargs="+", metavar="[TEMPLATE.pdf] OUTDIR")
     ap.add_argument("--key", help="answer the sheets from this key (CSV, e.g. key.csv)")
+    ap.add_argument("--choices", type=int, choices=sorted(g.LAYOUTS), default=4,
+                    help="answer choices per question: 4 (default) or 5, which also "
+                         "picks the matching blank sheet")
     args = ap.parse_args()
     if len(args.paths) > 2:
         ap.error("give at most TEMPLATE.pdf and OUTDIR")
+    g.set_choices(args.choices)
     template, outdir = ([g.DEFAULT_TEMPLATE] + args.paths)[-2:]
     main(template, outdir, args.key)

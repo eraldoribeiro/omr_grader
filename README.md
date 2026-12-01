@@ -1,6 +1,7 @@
 # omr_grader
 
-Grades scanned 100-question bubble sheets (the `Sheet100QA4.pdf` layout in this repo).
+Grades scanned 100-question bubble sheets: the `Sheet100QA4.pdf` layout in this repo, with
+choices A-D, or its 5-choice version `Sheet100QA5.pdf`, with choices A-E.
 
 OMR (optical mark recognition) reads marks made in known places on a printed form. The
 grader lines up each scan using the black corner squares, then measures how dark each
@@ -151,6 +152,13 @@ See [Local window](#local-window) for details.
 
 - **Scans**: PDFs (one sheet per page) or images. Pages may be skewed, upside down or
   sideways (landscape pages are turned upright before grading).
+- **Choices per question**: 4 (A-D, `Sheet100QA4.pdf`) by default. For the 5-choice
+  sheet, `Sheet100QA5.pdf`, add `--choices 5` to every command (preparing, grading,
+  printing); keys, LaTeX (`\correctchoice` on a fifth choice), corrections and the
+  window then accept E. The two sheets differ only in the answer area, with the same
+  bubble size and spacing. A sheet printed with the other layout is recognized from its
+  bubble outlines and skipped with a flag, so 5-choice scans cannot be graded with the
+  4-choice positions by mistake.
 - **Key**: the exam's LaTeX file (below), a CSV with lines `version,answers`
   (e.g. `322,ABCDDCBA...`; the version `any` grades every sheet), or a filled key sheet
   scanned as PDF/image (one page per version; the Key bubbles give the version).
@@ -183,7 +191,7 @@ See [Local window](#local-window) for details.
 - **Corrections**: `--corrections corrections.csv` sets answers, IDs or versions by
   hand, for very light or missing marks and IDs the grader could not match. Each line is
   `page,question,answer` with the page label from `results.csv`: `scans.pdf#p2,5,C`
-  sets Q5 to C, `-` clears a stray mark, `scans.pdf#p6,id,3041` sets the ID (the full SIS
+  sets Q5 to C (A to D, or A to E with `--choices 5`), `-` clears a stray mark, `scans.pdf#p6,id,3041` sets the ID (the full SIS
   User ID tells apart two students who share the last digits), and
   `scans.pdf#p6,version,322` sets the version. The scans are not changed; each correction
   is flagged in `results.csv` and marked `HAND` on `review.pdf`, where the sheet's score
@@ -260,7 +268,8 @@ python omr_grader.py --key exam.tex --key-id 322 --exam-name "Exam 2" \
   `322=exam.tex`); CSV and scanned keys carry their own. Several versions give one page
   each.
 - `--template` picks a different blank sheet; the default is the `Sheet100QA4.pdf`
-  that comes with the grader (`omrgrader/` in the repo).
+  that comes with the grader (`omrgrader/` in the repo), or `Sheet100QA5.pdf` with
+  `--choices 5`. `make_sheet5.py` rebuilds `Sheet100QA5.pdf` from `Sheet100QA4.pdf`.
 
 Without scans, only these files and `key.csv` are written.
 
@@ -277,8 +286,11 @@ The "Exam folder" at the top applies to every tab: Key and Prepare exam write th
 and sheets into it, grading writes to its `graded` folder, and Review reads from there
 and writes `corrections.csv` into the exam folder. It starts as the folder the
 window was started from (in Finder, Option-Command-C copies a folder's path to paste
-in). The header links to [docs/GUIDE.md](docs/GUIDE.md), which shows each step both in
-the window and on the command line.
+in). Next to it, "Choices per question" (4 or 5) picks the answer sheet for every tab:
+grading and preparing pass it to the grader, the Key tab draws that sheet, and the Review
+tab warns when a graded page was printed with the other one. The header links to
+[docs/GUIDE.md](docs/GUIDE.md), which shows each step both in the window and on the
+command line.
 
 - **Grade** tab: add the scans and the key (the exam `.tex`, with its `.aux` for the
   question-count check, a key CSV or a scanned key sheet), optionally the Canvas
@@ -386,6 +398,13 @@ versions and also writes `keys.csv` and a filled key sheet (`--key key_sheet.pdf
 ```bash
 python make_test_sheets.py test
 python omr_grader.py test/students.pdf --key test/keys.csv
+```
+
+With `--choices 5`, the same on the 5-choice sheet (keys with A-E):
+
+```bash
+python make_test_sheets.py --choices 5 test5
+python omr_grader.py test5/students.pdf --key test5/keys.csv --choices 5
 ```
 
 ## License

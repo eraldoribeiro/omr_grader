@@ -25,4 +25,4 @@ omr-grader-gui = "omrgrader.gui:main"
 packages = ["omrgrader"]
 
 [tool.setuptools.package-data]
-omrgrader = ["Sheet100QA4.pdf", "digits_model.npz"]
+omrgrader = ["Sheet100QA4.pdf", "Sheet100QA5.pdf", "digits_model.npz"]

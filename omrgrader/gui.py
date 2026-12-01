@@ -141,7 +141,7 @@ def grade(scans, key_files, key_id, gradebook, assignment, corrections, cancel, 
     with tempfile.TemporaryDirectory(prefix="omr_") as tmp:
         args = [str(p) for p in stage(scans, tmp)]
         args += key_args(keys, key_id, tmp)
-        args += ["--out", str(out), "--canceled", canceled,
+        args += ["--out", str(out), "--choices", str(len(g.CHOICES)), "--canceled", canceled,
                  "--mark-threshold", f"{threshold:g}", "--id-digits", str(int(id_digits))]
         if cancel.strip():
             args += ["--cancel", cancel.replace(" ", "")]
@@ -179,7 +179,8 @@ def prepare(key_files, key_id, exam_name, course, cancel, folder, key_sheet, stu
     if tex and (key_sheet or student_sheet) and not key_id.strip():
         raise gr.Error("Enter the key ID: it is bubbled on the printed sheets.")
     with tempfile.TemporaryDirectory(prefix="omr_") as tmp:
-        args = key_args(files_of(key_files), key_id, tmp) + ["--out", str(out)]
+        args = key_args(files_of(key_files), key_id, tmp) + [
+            "--out", str(out), "--choices", str(len(g.CHOICES))]
         if cancel.strip():
             args += ["--cancel", cancel.replace(" ", "")]
         if key_sheet or student_sheet:
@@ -272,8 +273,8 @@ def review_image(folder, pg, fix):
             x, y = g.question_center(q, g.CHOICES.index(a))
             cv2.rectangle(img, (int(x) - 24, int(y) - 24), (int(x) + 24, int(y) + 24), PURPLE, 4)
         else:
-            cv2.line(img, (int(x) - 20, int(y)), (int(g.question_center(q, 3)[0]) + 20,
-                     int(y)), PURPLE, 4)
+            last = g.question_center(q, len(g.CHOICES) - 1)[0]
+            cv2.line(img, (int(x) - 20, int(y)), (int(last) + 20, int(y)), PURPLE, 4)
     return img
 
 
@@ -291,6 +292,11 @@ def review_show(label, pages, fixes, folder):
         img = None
     else:
         img = review_image(folder, pg, fix)
+        printed = g.sheet_choices(g.normalize(cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)))
+        if printed != len(g.CHOICES):
+            info += (f"\n\n**This is a {printed}-choice sheet, but \"Choices per question\" "
+                     f"is {len(g.CHOICES)}.** Set it to {printed} before clicking, so clicks "
+                     f"land on the right bubbles.")
     return img, fix.get("id") or "", fix.get("version") or "", info
 
 
@@ -384,10 +390,10 @@ def review_save(fixes, folder, id_digits, label=None, id_value="", version_value
 INK = (25, 25, 25)   # RGB, the fill used on printed key sheets
 
 
-@functools.lru_cache(maxsize=1)
-def blank_sheet():
-    """The blank template at the grader's resolution (template frame, RGB)."""
-    page = g.fitz.open(g.DEFAULT_TEMPLATE)[0]
+@functools.lru_cache(maxsize=2)
+def blank_sheet(template):
+    """A blank template at the grader's resolution (template frame, RGB)."""
+    page = g.fitz.open(template)[0]
     pix = page.get_pixmap(dpi=g.DPI, colorspace=g.fitz.csRGB)
     img = np.frombuffer(pix.samples, np.uint8).reshape(pix.h, pix.w, pix.n)[:, :, :3]
     return np.ascontiguousarray(img)
@@ -396,10 +402,10 @@ def blank_sheet():
 def key_draw(n, answers, key_id):
     """The sheet with the key so far: answers filled in, canceled questions struck
     through, questions past n faded, and the key ID bubbled."""
-    img = blank_sheet().copy()
+    img = blank_sheet(str(g.DEFAULT_TEMPLATE)).copy()
     r = int(g.BUBBLE_R * 0.8)
     for q in range(1, len(g.ANS_X) * len(g.ANS_Y) + 1):
-        (xa, y), (xd, _) = g.question_center(q, 0), g.question_center(q, 3)
+        (xa, y), (xd, _) = g.question_center(q, 0), g.question_center(q, len(g.CHOICES) - 1)
         if q > n:
             part = img[int(y) - 21:int(y) + 22, int(xa) - 26:int(xd) + 27]
             part[:] = (part * 0.3 + 255 * 0.7).astype(np.uint8)
@@ -499,6 +505,10 @@ def key_load(folder, key_id):
     keys = g.load_keys(str(path))
     version = key_id if key_id in keys else next(iter(keys))
     ans = keys[version]
+    extra = sorted(set(ans) - set(g.CHOICES + g.CANCELED))
+    if extra:
+        raise gr.Error(f"Version {version} has {', '.join(extra)} answers; set \"Choices per "
+                       f"question\" to 5 first.")
     answers = {q: a for q, a in enumerate(ans, start=1) if a in g.CHOICES + g.CANCELED}
     shown_id = version if version.isdigit() and len(version) == len(g.KEY_X) else "???"
     others = [v for v in keys if v != version]
@@ -517,6 +527,10 @@ def key_save(folder, n, answers, key_id):
                        + (" ..." if len(missing) > 15 else ""))
     if not (key_id.isdigit() and len(key_id) == len(g.KEY_X)):
         raise gr.Error(f"Enter the {len(g.KEY_X)}-digit key ID first.")
+    extra = sorted({answers[q] for q in range(1, n + 1)} - set(g.CHOICES + g.CANCELED))
+    if extra:
+        raise gr.Error(f"The key has {', '.join(extra)} answers, which the "
+                       f"{len(g.CHOICES)}-choice sheet does not have.")
     path = exam_dir(folder) / "key.csv"
     path.parent.mkdir(parents=True, exist_ok=True)
     keys = g.load_keys(str(path)) if path.exists() else {}
@@ -536,10 +550,15 @@ def build():
         gr.Markdown("# Bubble-sheet grader\nRuns on this computer only. "
                     "Uploaded files are deleted after each run. "
                     f"[Step-by-step guide]({GUIDE_URL}).")
-        exam = gr.Textbox(label="Exam folder", value=str(Path.cwd()),
-                          info="Prepare exam writes the key and sheets here; grading writes "
-                               "to its graded folder. In Finder, Option-Command-C copies a "
-                               "folder's path.")
+        with gr.Row(equal_height=False):
+            exam = gr.Textbox(label="Exam folder", value=str(Path.cwd()), scale=4,
+                              lines=1, max_lines=1,
+                              info="Prepare exam writes the key and sheets here; grading "
+                                   "writes to its graded folder. In Finder, Option-Command-C "
+                                   "copies a folder's path.")
+            choices = gr.Radio([("4 (A-D)", 4), ("5 (A-E)", 5)], value=4, scale=1,
+                               label="Choices per question",
+                               info="Which answer sheet the exam uses; every tab follows it.")
         with gr.Tab("Grade"):
             with gr.Row():
                 with gr.Column():
@@ -743,6 +762,16 @@ def build():
                                  p_key_sheet, p_student_sheet],
                        [p_status, p_table, p_log])
             p_open.click(lambda d: open_path(exam_dir(d)), exam, p_msg)
+
+        # The choices setting: the grader's layout follows it, and the Key tab redraws.
+        # (On page load the setting is back at its default, so the layout is reset too.)
+        def set_layout(n, k_count, k_ans, k_key):
+            g.set_choices(int(n))
+            return key_view(k_count, k_ans, k_key, f"Sheet with {int(n)} choices.")
+
+        choices.change(set_layout, [choices, k_n, k_answers, k_id],
+                       [k_img, k_table, k_id, k_msg])
+        app.load(set_layout, [choices, k_n, k_answers, k_id], [k_img, k_table, k_id, k_msg])
     return app
 
 

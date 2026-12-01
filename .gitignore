@@ -8,6 +8,7 @@
 !/omr_grader.py
 !/gui.py
 !/make_test_sheets.py
+!/make_sheet5.py
 !/train_digits.py
 !/omrgrader/
 __pycache__/
