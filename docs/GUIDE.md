@@ -490,3 +490,11 @@ Without `--key`, `make_test_sheets.py` makes up two 40-question versions and als
 python make_test_sheets.py test
 omr-grader test/students.pdf --key test/keys.csv
 ```
+
+To practice with the 5-choice sheet, add `--choices 5` to both commands; the keys then
+use A-E:
+
+```bash
+python make_test_sheets.py --choices 5 test5
+omr-grader test5/students.pdf --key test5/keys.csv --choices 5
+```
