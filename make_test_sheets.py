@@ -5,11 +5,12 @@ python make_test_sheets.py [--key KEY.csv] [--choices 5] [TEMPLATE.pdf] OUTDIR
 Writes OUTDIR/students.pdf (six filled sheets) and OUTDIR/truth.csv (the answers
 and scores drawn on them). Without --key it makes up two 40-question keys and
 also writes OUTDIR/keys.csv and a filled key sheet, OUTDIR/key_sheet.pdf. With
---key the sheets answer that key (e.g. the key.csv made from example/exam.tex),
+--key the sheets answer that key (e.g. the key.csv made from an exam's .tex),
 cycling through its versions. With --choices 5 the sheets have choices A-E.
 TEMPLATE defaults to the grader's blank sheet for that number of choices.
 
-The student IDs are fixed (STUDENT_IDS) so they match example/gradebook.csv.
+The student IDs are fixed (STUDENT_IDS) so they match the gradebook of the example
+exams (examples/*/gradebook.csv); make_examples.py uses this to rebuild them.
 """
 
 import argparse

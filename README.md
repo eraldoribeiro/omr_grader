@@ -97,7 +97,8 @@ git clone https://github.com/eraldoribeiro/omr_grader.git
 
 In the clone, `python omr_grader.py` and `python gui.py` do the same as the two commands;
 they need `opencv-python`, `numpy`, `pymupdf` and, for the window, `gradio`. The example
-exam in `example/` is only in a clone (see [Testing](#testing)). The examples below use
+exam folders in `examples/` are only in a clone (also browsable on GitHub; see
+[Example exam folders](#example-exam-folders)). The examples below use
 `python omr_grader.py`; with an installed copy type `omr-grader` instead.
 
 ## Workflow
@@ -379,32 +380,32 @@ python train_digits.py path/to/MNIST/raw
 Training pastes MNIST digits into simulated scanned boxes (box lines, blur, noise,
 digits too big or off-center) and runs them through the same clean-up as real boxes.
 
+## Example exam folders
+
+`examples/4-choices` and `examples/5-choices` are two complete exam folders, the way an
+exam folder looks after grading: a made-up 20-question exam (`exam.tex`, laid out like a
+real two-column exam, with its `exam.aux` and `exam.pdf`), the key and printed sheets made
+from it, six filled-in answer sheets (`students.pdf`, synthetic scans, skewed and noisy,
+one upside down), a Canvas `gradebook.csv` with invented students, a `corrections.csv`,
+and the `graded/` folder with every result file. The 5-choice one uses choices A-E and
+`--choices 5`. Each folder's `README.md` explains every file.
+
+To try the grader, copy a folder somewhere and run the commands from its README there, or
+open the copy in the window. `make_examples.py` rebuilds both folders from their sources
+(`exam.tex`, `gradebook.csv`, `corrections.csv`).
+
 ## Testing
 
-`example/` holds a made-up exam with no real students: `exam.tex` (20 questions, laid
-out like a real two-column exam, with a commented-out question and a canceled one), its
-`exam.aux` and `exam.pdf`, and `gradebook.csv`, a Canvas export with invented students.
-`make_test_sheets.py --key` fills six sheets with answers to the exam's key, so the
-whole workflow runs from the LaTeX to the Canvas import:
+`truth.csv` in each example folder holds the answers drawn on its synthetic scans. The
+answers in `graded/results.csv` match it, except where `corrections.csv` set one by hand.
+The scans include a blank (sheet 2, Q5), a double mark (sheet 3, Q7), an
+erased-and-changed answer (sheet 4, Q9) and an upside-down page (5); the student IDs
+match the gradebook, and one of them is shared by two students, so that sheet needs the
+correction.
 
-```bash
-python omr_grader.py --key example/exam.tex --key-id 322 --exam-name "Exam 1" \
-    --course "Example 101" --key-sheet example/out/key_sheet.pdf \
-    --student-sheet example/out/student_sheet.pdf --out example/out
-python make_test_sheets.py --key example/out/key.csv example/out
-python omr_grader.py example/out/students.pdf --key example/out/key.csv \
-    --canvas example/gradebook.csv --canvas-assignment "Exam 1"
-```
-
-`example/out/graded/results.csv` should match `example/out/truth.csv`. The sheets are
-skewed and noisy, and include a blank (sheet 2, Q5), a double mark (sheet 3, Q7), an
-erased-and-changed answer (sheet 4, Q9) and an upside-down page (5). The student IDs
-match the gradebook; one of them is shared by two students, so that sheet is held back.
-Grading again with `--corrections example/corrections.csv` fixes sheet 2's blank Q5,
-sheet 3's double mark and the shared ID. `example/out` is not tracked.
-
-Without `--key`, `make_test_sheets.py [TEMPLATE.pdf] OUTDIR` makes up two 40-question
-versions and also writes `keys.csv` and a filled key sheet (`--key key_sheet.pdf`):
+`make_test_sheets.py` makes the synthetic scans. With `--key`, they answer a given key
+(`make_examples.py` uses it); without it, it makes up two 40-question versions and also
+writes `keys.csv` and a filled key sheet (`--key key_sheet.pdf`):
 
 ```bash
 python make_test_sheets.py test

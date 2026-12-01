@@ -262,7 +262,7 @@ One page per sheet, straightened, in the same order as `results.csv`:
 - When the ID came from handwriting or the gradebook had to repair it, the enlarged ID
   boxes are pasted at the bottom so you can read them yourself.
 
-Part of a corrected page: sheet 3 graded with `example/corrections.csv`, which sets its
+Part of a corrected page: sheet 3 graded with the example's `corrections.csv`, which sets its
 double-marked Q7 to C.
 
 ![A corrected page of review.pdf](review_corrected_example.jpg)
@@ -393,8 +393,8 @@ omr-grader scans.pdf --key key.csv --corrections corrections.csv \
 
 Each change is flagged in `results.csv` (`set by hand: Q5 C (read as blank)`) and marked
 `HAND` on `review.pdf`, and the scans stay as they are. Keep the file in the exam folder:
-every later grading run applies it again. `example/corrections.csv` has the three lines
-above, for the example sheets.
+every later grading run applies it again. The example exam folders (section 9) have a
+`corrections.csv` with these three lines.
 
 In the window, the **3 Review** tab writes this file for you:
 
@@ -460,36 +460,40 @@ grading run.
 
 ## 9. Practice on the example exam
 
-The `example/` folder of the repository has a made-up exam with no real students, so
-you can try every step before the real exam:
+The repository has two complete example exam folders, with a made-up exam and invented
+students, so you can see every file of a graded exam and try every step before the real
+exam:
 
-- `exam.tex` and `exam.pdf`: a 20-question exam in the exam class, laid out in two
-  columns with a single-column page of code listings at the end. It includes a
-  commented-out question and a question with no correct choice (Q15).
-- `exam.aux`: from compiling it, for the question-count check.
-- `gradebook.csv`: a Canvas export with invented students, including two who share the
-  last four digits of their SIS User ID and two with no sheet.
+- `examples/4-choices`: the exam used throughout this guide, on the 4-choice sheet.
+- `examples/5-choices`: the same exam with choices A-E, on the 5-choice sheet
+  (`--choices 5`).
 
-From a clone of the repository, prepare the exam, fill six sheets with answers to its
-key, and grade them against the gradebook:
+Each holds the exam (`exam.tex`, `exam.aux`, `exam.pdf`), the key and printed sheets,
+six filled-in answer sheets (`students.pdf`: synthetic scans, skewed and noisy, with a
+blank on sheet 2, a double mark on sheet 3, an erased-and-changed answer on sheet 4 and
+an upside-down page), the Canvas `gradebook.csv`, a `corrections.csv`, and the `graded/`
+folder after grading with all of them. `truth.csv` holds the answers drawn on the scans.
+The folder's `README.md` explains each file.
+
+To practice, copy a folder and work in the copy, so the reference files stay as they
+are:
 
 ```bash
-omr-grader --key example/exam.tex --key-id 322 --exam-name "Exam 1" \
-    --course "Example 101" --key-sheet example/out/key_sheet.pdf \
-    --student-sheet example/out/student_sheet.pdf --out example/out
-python make_test_sheets.py --key example/out/key.csv example/out
-omr-grader example/out/students.pdf --key example/out/key.csv \
-    --canvas example/gradebook.csv --canvas-assignment "Exam 1"
+cp -r examples/4-choices ~/omr_practice
+cd ~/omr_practice
+omr-grader --key exam.tex --key-id 322 --exam-name "Exam 1" --course "Example 101" \
+    --key-sheet key_sheet.pdf --student-sheet student_sheet.pdf --out .
+omr-grader students.pdf --key key.csv --canvas gradebook.csv --canvas-assignment "Exam 1"
 ```
 
-The results go to `example/out/graded`, and `example/out/truth.csv` holds the answers
-and scores drawn on the sheets, which `results.csv` should match. The sheets are skewed
-and noisy and include a blank (sheet 2, Q5), a double mark (sheet 3, Q7), an
-erased-and-changed answer (sheet 4, Q9) and an upside-down page (5). The output examples
-in this guide come from this run. `example/out` is not tracked by git.
+That grading gives the output shown in sections 4 and 5. Then add
+`--corrections corrections.csv`: sheet 2 gets Q5, sheet 3 gets Q7, and the sheet with
+the shared ID goes to Leo Fontaine, as in the folder's own `graded/`. In the window,
+start `omr-grader-gui` inside the copy; the files are found and chosen for you, and
+grading applies `corrections.csv` automatically.
 
-To try the corrections file, grade again with `--corrections example/corrections.csv`:
-sheet 2 gets Q5, sheet 3 gets Q7, and the sheet with the shared ID goes to Leo Fontaine.
+For the 5-choice folder, add `--choices 5` to both commands, use key ID 511 and the
+column "Exam 2" (window: "Choices per question" set to 5).
 
 Without `--key`, `make_test_sheets.py` makes up two 40-question versions and also writes
 `keys.csv` and a filled key sheet, for trying several versions and `--key key_sheet.pdf`:

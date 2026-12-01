@@ -9,16 +9,13 @@
 !/gui.py
 !/make_test_sheets.py
 !/make_sheet5.py
+!/make_examples.py
 !/train_digits.py
 !/omrgrader/
+!/docs/
+# The example exam folders are synthetic (made-up exam, invented students) and
+# tracked complete, so readers see every file a graded exam folder holds.
+!/examples/
 __pycache__/
 *.egg-info/
-!/docs/
-# The example exam is synthetic and tracked; its generated output is not.
-!/example/
-/example/*
-!/example/exam.tex
-!/example/exam.aux
-!/example/exam.pdf
-!/example/gradebook.csv
-!/example/corrections.csv
+.DS_Store
