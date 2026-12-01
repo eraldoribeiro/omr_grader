@@ -154,7 +154,7 @@ the other way round), the grader recognizes the sheet and skips each page with t
 
 - **A filled key sheet**: bubble the answers and the Key ID on a blank sheet, scan it,
   and give the scan as the key (`--key key_scan.pdf`). Leave a question blank or fill
-  all four bubbles to cancel it.
+  all its bubbles to cancel it.
 - **By clicking, in the window's Key tab**: set the number of questions, click the
   correct bubble for each question on the blank sheet shown (click again to undo), click
   a question's number to cancel it, and click the Key field's bubbles (or type) for the

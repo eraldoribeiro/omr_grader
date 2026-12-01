@@ -166,8 +166,8 @@ See [Local window](#local-window) for details.
 - **Key from the exam LaTeX**: pass the `.tex` file itself (exam class; the answer is
   the `\correctchoice` / `\CorrectChoice`). Questions are numbered in document order,
   skipping commented lines and code listings, and the count is checked against the
-  `.aux` file. A question with no correct choice, several, or one past D is canceled
-  with a warning. Without a version prefix the key grades every sheet; for several
+  `.aux` file. A question with no correct choice, several, or one past the sheet's last
+  letter (D, or E with `--choices 5`) is canceled with a warning. Without a version prefix the key grades every sheet; for several
   versions use `--key 322=exam_a.tex --key 117=exam_b.tex`. To check the key before
   the exam, run with no scans: `python omr_grader.py --key exam.tex --out exam2` writes
   only `exam2/key.csv`.
@@ -191,9 +191,9 @@ See [Local window](#local-window) for details.
 - **Corrections**: `--corrections corrections.csv` sets answers, IDs or versions by
   hand, for very light or missing marks and IDs the grader could not match. Each line is
   `page,question,answer` with the page label from `results.csv`: `scans.pdf#p2,5,C`
-  sets Q5 to C (A to D, or A to E with `--choices 5`), `-` clears a stray mark, `scans.pdf#p6,id,3041` sets the ID (the full SIS
-  User ID tells apart two students who share the last digits), and
-  `scans.pdf#p6,version,322` sets the version. The scans are not changed; each correction
+  sets Q5 to C (A to D, or A to E with `--choices 5`), `-` clears a stray mark,
+  `scans.pdf#p6,id,3041` sets the ID (the full SIS User ID tells apart two students who
+  share the last digits), and `scans.pdf#p6,version,322` sets the version. The scans are not changed; each correction
   is flagged in `results.csv` and marked `HAND` on `review.pdf`, where the sheet's score
   line becomes two: as read, and corrected.
 - The 3-digit Key field on each student sheet selects which answer key grades it
@@ -260,7 +260,7 @@ python omr_grader.py --key exam.tex --key-id 322 --exam-name "Exam 2" \
 ```
 
 - `--key-sheet`: the answer key bubbled in, with "ANSWER KEY" as the name, for checking
-  the key by hand or grading by hand. Canceled questions have all four bubbles filled.
+  the key by hand or grading by hand. Canceled questions have all their bubbles filled.
   The file can be given back to the grader as `--key key_sheet.pdf`.
 - `--student-sheet`: the sheet to print for students, with the exam name, course and
   key ID filled in and no answers.
