@@ -145,14 +145,22 @@ finds the exam's files there and pre-selects them. Then:
    folder. Check the key it shows.
 2. **2 Grade**: the scans, `key.csv` and the gradebook are already chosen; pick the
    assignment column and click "Grade". The results go to `exam2/graded`.
-3. **3 Review**: go through the flagged sheets, click the bubbles the grader missed,
-   and click "Save and grade again". Then import `canvas_import.csv` from
-   `exam2/graded`.
+3. **3 Review**: go through the flagged sheets (the arrow keys move between them) and
+   click the bubbles the grader missed; each click is saved at once. Click "Grade
+   again", then import `canvas_import.csv` from `exam2/graded`.
 
 See [Local window](#local-window) for details.
 
 - **Scans**: PDFs (one sheet per page) or images. Pages may be skewed, upside down or
   sideways (landscape pages are turned upright before grading).
+- **Several scan files**: give them all (`omr-grader batch1.pdf batch2.pdf --key ...`);
+  every page of every file is graded as one stack, and order does not matter, since
+  each sheet is matched by its bubbled ID. Page labels name the file (`batch2.pdf#p7`),
+  so corrections stay tied to the right page even when two files both have a page 7.
+  With `--canvas`, a student whose sheet is in two files (an original and a rescan, for
+  example) is flagged on both pages and left out of the import until resolved; without a
+  gradebook there is no such check. The window ticks every scan PDF in the exam folder,
+  so untick an older scan kept there, or keep only the current scans in the folder.
 - **Choices per question**: 4 (A-D, `Sheet100QA4.pdf`) by default. For the 5-choice
   sheet, `Sheet100QA5.pdf`, add `--choices 5` to every command (preparing, grading,
   printing); keys, LaTeX (`\correctchoice` on a fifth choice), corrections and the
@@ -168,16 +176,18 @@ See [Local window](#local-window) for details.
   the `\correctchoice` / `\CorrectChoice`). Questions are numbered in document order,
   skipping commented lines and code listings, and the count is checked against the
   `.aux` file. A question with no correct choice, several, or one past the sheet's last
-  letter (D, or E with `--choices 5`) is canceled with a warning. Without a version prefix the key grades every sheet; for several
-  versions use `--key 322=exam_a.tex --key 117=exam_b.tex`. To check the key before
+  letter (D, or E with `--choices 5`) is canceled with a warning. Without a version
+  prefix the key grades every sheet; for several versions use
+  `--key 322=exam_a.tex --key 117=exam_b.tex`. To check the key before
   the exam, run with no scans: `python omr_grader.py --key exam.tex --out exam2` writes
   only `exam2/key.csv`.
 - **Canceled questions**: on a key sheet, leave the question blank or fill all its bubbles.
   A blank at the very end of the key shortens it, so pass `--num-questions` to keep
   it. In a CSV key use `X`, `-` or `*`. You can also cancel from the command line:
-  `--cancel 5,12` (all versions) or `--cancel 322:5,117:9`. By default canceled
-  questions are left out of the total (`--canceled drop`); `--canceled credit` gives
-  everyone the point.
+  `--cancel 5,12` (all versions) or `--cancel 322:5,117:9`. On the command line,
+  canceled questions are left out of the total by default (`--canceled drop`);
+  `--canceled credit` gives everyone the point. The window defaults to giving everyone
+  the point.
 - **Student ID**: 4 digits by default (the sheet asks for the last 4 digits of the
   student number). The 4-digit sheet prints its ID columns where the old 6-column sheet
   had columns 3-6, so the digits are read from the right-hand columns. For an old
@@ -194,9 +204,9 @@ See [Local window](#local-window) for details.
   `page,question,answer` with the page label from `results.csv`: `scans.pdf#p2,5,C`
   sets Q5 to C (A to D, or A to E with `--choices 5`), `-` clears a stray mark,
   `scans.pdf#p6,id,3041` sets the ID (the full SIS User ID tells apart two students who
-  share the last digits), and `scans.pdf#p6,version,322` sets the version. The scans are not changed; each correction
-  is flagged in `results.csv` and marked `HAND` on `review.pdf`, where the sheet's score
-  line becomes two: as read, and corrected.
+  share the last digits), and `scans.pdf#p6,version,322` sets the version. The scans
+  are not changed; each correction is flagged in `results.csv` and marked `HAND` on
+  `review.pdf`, where the sheet's score line becomes two: as read, and corrected.
 - The 3-digit Key field on each student sheet selects which answer key grades it
   (except a `.tex` key given without a version, which grades every sheet).
 - The number of questions graded is the key length unless `--num-questions` is given.
@@ -312,10 +322,12 @@ The tabs follow the workflow:
   the `graded` folder.
 - **3 Review**: after grading, shows the sheets with flags. Click the bubble the student
   meant to set that answer, or the question number to clear a stray mark (click again to
-  undo), and type an ID or version for sheets that need one. "Save corrections" writes
-  `corrections.csv` in the exam folder; "Save and grade again" also grades again with the
-  Grade tab's choices, and the corrected answers show up marked `HAND`. It warns when a
-  graded page was printed with the other answer sheet.
+  undo), and type an ID or version for sheets that need one. Every change is saved to
+  `corrections.csv` in the exam folder right away (an ID or version when you leave its
+  box). "◀ Previous" and "Next ▶", or the left and right arrow keys, move through the
+  sheets. "Grade again" grades with the Grade tab's choices, and the corrected answers
+  show up marked `HAND`. It warns when a graded page was printed with the other answer
+  sheet.
 
 The grader's output, starting with the equivalent command line, is under "Grader output"
 in the Prepare and Grade tabs. The page is served only to this computer (`127.0.0.1`),

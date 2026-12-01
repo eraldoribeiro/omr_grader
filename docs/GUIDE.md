@@ -363,7 +363,8 @@ omr-grader scans.pdf --key key.csv \
 
 `--canceled credit` gives everyone the point; without it the question is left out of the
 total. To cancel in one version only: `--cancel 322:12`. In the window: the "Cancel
-questions" box and the "Canceled questions" choice.
+questions" box and the "Canceled questions" choice, which starts at "Give everyone the
+point".
 
 **Fix a wrong answer in the key**: correct the `\correctchoice` in the LaTeX and make the
 key again (section 2), or edit the letter in `key.csv`, then grade again.
@@ -398,22 +399,25 @@ above, for the example sheets.
 In the window, the **3 Review** tab writes this file for you:
 
 1. Click "Load graded sheets". The Sheet list shows the sheets with flags (untick
-   "Only sheets with flags or corrections" to see all of them).
+   "Only sheets with flags or corrections" to see all of them). "◀ Previous" and
+   "Next ▶", or the left and right arrow keys, move through the list.
 2. For each sheet, click the bubble the student meant: a purple box marks it and the
    Corrections table lists it. Click the question number, left of the A bubble, to clear
    a stray mark. Clicking the same place again undoes it. The page can be enlarged with
    the full-screen button above it.
 3. For an ID or a version, type it in the boxes on the right.
-4. Click "Save and grade again". This writes `corrections.csv` to the exam folder and
-   grades again with the files chosen in the Grade tab; the corrected sheets then show
-   `HAND`. "Save corrections" only writes the file.
+4. Click "Grade again" to grade with the files chosen in the Grade tab; the corrected
+   sheets then show `HAND`.
+
+Every change is saved to `corrections.csv` in the exam folder as you make it (an ID or
+version when you leave its box, or press Enter), so closing the window loses nothing.
 
 Grading in the window always applies the exam folder's `corrections.csv`, and says so in
 its summary.
 
 **Light pencil marks on many sheets**: grade again with `--mark-threshold 0.28` (window:
-"Advanced" in the Grade tab). Empty bubbles read about 0.02 and erased marks about 0.2, so stay above
-0.22.
+"Advanced" in the Grade tab). Empty bubbles read about 0.02 and erased marks about 0.2,
+so stay above 0.22.
 
 **A version bubbled wrong or not at all**: a key whose version is `any` grades every
 sheet, whatever is bubbled. Scan that sheet into its own PDF, copy the right line of

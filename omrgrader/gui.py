@@ -34,6 +34,18 @@ PKG_PARENT = Path(__file__).resolve().parent.parent   # so "-m omrgrader.grader"
 DARK = ("<script>const u = new URL(location.href);"
         "if (u.searchParams.get('__theme') !== 'dark') {"
         "u.searchParams.set('__theme', 'dark'); location.replace(u); }</script>")
+# Left and right arrow keys press the Review tab's Previous and Next buttons, when that
+# tab is showing and the cursor is not in a text box.
+ARROWS = ("<script>if (!window.omrArrows) { window.omrArrows = true;"   # once, even if
+          "document.addEventListener('keydown', e => {"                    # inserted twice
+          "const t = e.target;"
+          "if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable))"
+          " return;"
+          "const id = e.key === 'ArrowRight' ? 'review-next'"
+          " : e.key === 'ArrowLeft' ? 'review-prev' : null;"
+          "const b = id && document.getElementById(id);"
+          "if (b && b.offsetParent) { e.preventDefault(); b.click(); }"
+          "}); }</script>")
 TABLE_COLS = ["page", "student_id", "name", "version", "score", "total", "percent", "flags"]
 CORRECTIONS = "corrections.csv"   # written by the Review tab, in the exam folder
 PURPLE = (170, 0, 170)            # RGB, the colour the grader uses for HAND
@@ -302,8 +314,7 @@ def review_load(folder, flagged_only, fixes=None):
                 return (gr.update(choices=[], value=None), pages, n, {},
                         f"**{path.name} has an error:** {e}")
             msg = f"Loaded {sum(map(fix_count, fixes.values()))} corrections from `{path}`."
-    choices = [(page_title(pg), pg["label"]) for pg in pages
-               if not flagged_only or pg["row"].get("flags") or pg["label"] in fixes]
+    choices = [(page_title(pg), pg["label"]) for pg in listed(pages, fixes, flagged_only)]
     first = choices[0][1] if choices else None
     return (gr.update(choices=choices, value=first), pages, n, fixes,
             msg or f"{len(pages)} sheets graded; {len(choices)} listed.")
@@ -378,6 +389,27 @@ def locate(x, y, n):
     return hit if best <= g.BUBBLE_R * 1.7 else None
 
 
+def listed(pages, fixes, flagged_only):
+    """The sheets in the Review tab's list, in order."""
+    return [pg for pg in pages
+            if not flagged_only or pg["row"].get("flags") or pg["label"] in fixes]
+
+
+def review_step(label, pages, fixes, flagged_only, delta):
+    """The previous (delta -1) or next (+1) sheet in the list; stays at either end."""
+    labels = [pg["label"] for pg in listed(pages, fixes, flagged_only)]
+    if not labels:
+        return gr.update()
+    i = labels.index(label) if label in labels else -delta
+    return gr.update(value=labels[min(max(i + delta, 0), len(labels) - 1)])
+
+
+def autosave(fixes, folder):
+    """Write corrections.csv after every change; returns a short message."""
+    msg, _ = review_save(fixes, folder, 1)   # the ID length is checked when grading
+    return f"Saved to `{CORRECTIONS}`."
+
+
 def review_click(evt: gr.SelectData, label, pages, fixes, n, folder):
     pg = next((p for p in pages if p["label"] == label), None)
     if pg is None or pg["image"] is None:
@@ -396,23 +428,26 @@ def review_click(evt: gr.SelectData, label, pages, fixes, n, folder):
         msg = f"Q{q}: correction removed."
     else:
         fix["answers"][q] = a
-        msg = f"Q{q} set to {'blank' if a == '-' else a} (not saved yet)."
+        msg = f"Q{q} set to {'blank' if a == '-' else a}."
     if not fix_count(fix):
         del fixes[label]
+    msg += " " + autosave(fixes, folder)
     return review_image(folder, pg, fixes.get(label)), fixes, corrections_table(fixes), msg
 
 
-def review_field(value, what, label, fixes):
-    """Typing in the ID or version box."""
+def review_field(value, what, label, fixes, folder=None):
+    """Typing in the ID or version box; saved when the box is left (or Enter)."""
     if not label:
-        return fixes, corrections_table(fixes)
+        return fixes, corrections_table(fixes), ""
     fixes = {k: {"answers": dict(v["answers"]), "id": v["id"], "version": v["version"]}
              for k, v in fixes.items()}
     fix = fixes.setdefault(label, {"answers": {}, "id": None, "version": None})
-    fix[what] = value.strip() or None
+    changed = fix[what] != ((value or "").strip() or None)
+    fix[what] = (value or "").strip() or None
     if not fix_count(fix):
         del fixes[label]
-    return fixes, corrections_table(fixes)
+    msg = autosave(fixes, folder) if folder and changed else ""
+    return fixes, corrections_table(fixes), msg
 
 
 def corrections_table(fixes):
@@ -695,7 +730,7 @@ def build():
                                     placeholder="5,12  or per version: 322:5,117:9")
                 canceled = gr.Radio([("Leave out of the total", "drop"),
                                      ("Give everyone the point", "credit")],
-                                    value="drop", label="Canceled questions")
+                                    value="credit", label="Canceled questions")
             with gr.Accordion("Advanced", open=False):
                 with gr.Row():
                     key_id = gr.Textbox(label="Key ID for a .tex key",
@@ -727,14 +762,19 @@ def build():
         with gr.Tab("3 Review"):
             gr.Markdown(
                 "Click the bubble the student meant to set that answer, or the question "
-                "number to clear a stray mark; click the same place again to undo. The "
-                "corrections are saved to `corrections.csv` in the exam folder, and grading "
-                "applies that file.")
+                "number to clear a stray mark; click the same place again to undo. Every "
+                "change is saved to `corrections.csv` in the exam folder right away, and "
+                "grading applies that file. The left and right arrow keys go to the "
+                "previous and next sheet.")
             with gr.Row():
                 r_load = gr.Button("Load graded sheets")
                 r_flagged = gr.Checkbox(label="Only sheets with flags or corrections",
                                         value=True)
-            r_page = gr.Dropdown(label="Sheet", choices=[])
+            with gr.Row(equal_height=True):
+                r_prev = gr.Button("◀ Previous", elem_id="review-prev", scale=0,
+                                   min_width=120)
+                r_page = gr.Dropdown(label="Sheet", choices=[], scale=1)
+                r_next = gr.Button("Next ▶", elem_id="review-next", scale=0, min_width=120)
             r_info = gr.Markdown()
             with gr.Row():
                 with gr.Column(scale=3):
@@ -746,8 +786,7 @@ def build():
                     r_version = gr.Textbox(label="Version (3-digit key ID)")
                     r_table = gr.Dataframe(headers=["page", "question", "answer"],
                                            interactive=False, label="Corrections")
-                    r_save = gr.Button("Save corrections")
-                    r_regrade = gr.Button("Save and grade again", variant="primary")
+                    r_regrade = gr.Button("Grade again", variant="primary")
                     r_msg = gr.Markdown()
             r_pages, r_n, r_fixes = gr.State([]), gr.State(0), gr.State({})
 
@@ -796,12 +835,6 @@ def build():
                 raise gr.Error("Click \"Load graded sheets\" first, so the "
                                "corrections already saved are kept.")
 
-        def save(fixes, folder, id_digits, label, id_value, version_value, pages):
-            must_be_loaded(pages)
-            msg, fixes = review_save(fixes, folder, id_digits, label, id_value,
-                                     version_value)
-            return msg, fixes, corrections_table(fixes)
-
         def regrade(fixes, pages, folder, flagged_only, label, id_value, version_value,
                     *grade_args):
             must_be_loaded(pages)
@@ -820,14 +853,15 @@ def build():
                          [exam, r_flagged, r_fixes], r_page)
         r_page.change(review_show, [r_page, r_pages, r_fixes, exam],
                       [r_img, r_id, r_version, r_info])
+        for button, delta in [(r_prev, -1), (r_next, 1)]:
+            button.click(lambda l, p, fx, fl, d=delta: review_step(l, p, fx, fl, d),
+                         [r_page, r_pages, r_fixes, r_flagged], r_page)
         r_img.select(review_click, [r_page, r_pages, r_fixes, r_n, exam],
                      [r_img, r_fixes, r_table, r_msg])
         for box, what in [(r_id, "id"), (r_version, "version")]:
-            for event in (box.blur, box.submit):   # leaving the box, or Enter
-                event(lambda v, l, f, w=what: review_field(v, w, l, f),
-                      [box, r_page, r_fixes], [r_fixes, r_table])
-        r_save.click(save, [r_fixes, exam, digits, r_page, r_id, r_version, r_pages],
-                     [r_msg, r_fixes, r_table]).then(refresh, files_in, files_out)
+            for event in (box.blur, box.submit):   # leaving the box, or Enter: saved
+                event(lambda v, l, f, d, w=what: review_field(v, w, l, f, d),
+                      [box, r_page, r_fixes, exam], [r_fixes, r_table, r_msg])
         r_regrade.click(
             regrade,
             [r_fixes, r_pages, exam, r_flagged, r_page, r_id, r_version] + grade_inputs,
@@ -850,7 +884,7 @@ def build():
 
 def main():
     build().launch(server_name="127.0.0.1", inbrowser="--no-browser" not in sys.argv,
-                   share=False, footer_links=[], head=DARK)
+                   share=False, footer_links=[], head=DARK + ARROWS)
 
 
 if __name__ == "__main__":
