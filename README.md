@@ -296,7 +296,8 @@ both in the window and on the command line.
 The tabs follow the workflow:
 
 - **1 Prepare exam**: the key, key sheet and student sheet from the folder's `.tex` (or
-  a key CSV), with the key shown ten questions per line for checking.
+  a key CSV), with the key shown ten questions per line for checking. Which sheets to
+  make, and questions to cancel, are under "Advanced".
 - **1b Key by clicking**: for an exam that is not in LaTeX. Set the number of questions,
   click the correct bubble for each question (again to undo) or a question's number to
   cancel it, and click the Key field's bubbles or type the key ID. A table shows the key
