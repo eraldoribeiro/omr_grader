@@ -226,6 +226,12 @@ Outputs in `--out` (default: a `graded` folder next to the first scan):
   a corrected sheet shows two lines, as read and corrected.
 - With `--canvas`: `canvas_import.csv` and `absent.csv` (see
   [Canvas gradebook](#canvas-gradebook)).
+- With `--split-review`: `by_student/`, each sheet's page of `review.pdf` as its own PDF,
+  to attach to the student's submission in Canvas (SpeedGrader). Files are named
+  `Last_First_ID.pdf` with a gradebook, `ID_<digits>.pdf` without one, and after the
+  page for a sheet with no usable ID; a student with two sheets gets one file each.
+  `by_student/index.csv` lists every file with its page, student and score. Each run
+  replaces the folder's PDFs.
 
 A bubble counts as marked when its inner darkness is at least `MARK_T` (0.35) and at least
 `RELATIVE_T` (0.6) of the darkest bubble in the same row, so light erasures are ignored.
@@ -320,7 +326,8 @@ The tabs follow the workflow:
   on the tab; the key ID for a `.tex` key, the number of questions, ID digits, mark
   threshold and handwritten-ID switch are under "Advanced". After grading it shows a
   summary, the sheets to check and all sheets, with buttons that open `review.pdf` and
-  the `graded` folder.
+  the `graded` folder. "One PDF per student" writes `graded/by_student` (as
+  `--split-review` does) from the latest results and opens it.
 - **3 Review**: after grading, shows the sheets with flags. Click the bubble the student
   meant to set that answer, or the question number to clear a stray mark (click again to
   undo), and type an ID or version for sheets that need one. Every change is saved to

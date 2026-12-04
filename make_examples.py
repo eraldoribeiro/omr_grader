@@ -9,7 +9,8 @@ corrections.csv. Everything else is made from them, in the order of a real exam:
   1. key.csv, key_sheet.pdf, student_sheet.pdf   from exam.tex      (prepare)
   2. students.pdf, truth.csv                     synthetic scans     (make_test_sheets.py)
   3. graded/                                     grading, with the gradebook and
-                                                 corrections.csv
+                                                 corrections.csv, and graded/by_student
+                                                 (one review PDF per student)
 
 The scans are synthetic and the same on every run, so the graded results only change
 when the code or the sources change. truth.csv, the answers drawn on the scans, is
@@ -39,7 +40,8 @@ def build(folder, choices, key_id, exam_name, column):
     for name in MADE:
         (d / name).unlink(missing_ok=True)
     for f in (d / "graded").glob("*"):
-        f.unlink()
+        if f.is_file():       # graded/by_student is cleared by the split itself
+            f.unlink()
     c = ["--choices", str(choices)]
     run("omr_grader.py", "--key", d / "exam.tex", "--key-id", key_id, *c,
         "--exam-name", exam_name, "--course", "Example 101",
@@ -48,7 +50,7 @@ def build(folder, choices, key_id, exam_name, column):
     run("make_test_sheets.py", "--key", d / "key.csv", *c, d)
     run("omr_grader.py", d / "students.pdf", "--key", d / "key.csv", *c,
         "--canvas", d / "gradebook.csv", "--canvas-assignment", column,
-        "--corrections", d / "corrections.csv")
+        "--corrections", d / "corrections.csv", "--split-review")
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@ takes `--choices 5`; in the window, set "Choices per question" to 5.
 | `graded/key.csv` | The key used for grading | grading |
 | `graded/canvas_import.csv` | The scores to import into Canvas (Grades > Import), column "Exam 2" | grading, with the gradebook |
 | `graded/absent.csv` | Students in the gradebook with no sheet | grading, with the gradebook |
+| `graded/by_student/` | Each student's page of `review.pdf` as its own PDF (`Brennan_Theo_0621.pdf`, ...), to attach in Canvas, and `index.csv` listing them | grading with `--split-review`, or "One PDF per student" in the window |
 
 The commands that made it (`make_examples.py` runs them all):
 
@@ -29,7 +30,7 @@ omr-grader --key exam.tex --key-id 511 --choices 5 --exam-name "Exam 2" \
     --course "Example 101" --key-sheet key_sheet.pdf --student-sheet student_sheet.pdf \
     --out .
 omr-grader students.pdf --key key.csv --choices 5 --canvas gradebook.csv \
-    --canvas-assignment "Exam 2" --corrections corrections.csv
+    --canvas-assignment "Exam 2" --corrections corrections.csv --split-review
 ```
 
 To try them, copy this folder somewhere else first (the files here are the reference

@@ -595,6 +595,64 @@ def write_sheets(template, out_path, sheets):
     doc.save(out_path, garbage=3, deflate=True)
 
 
+BY_STUDENT = "by_student"
+
+
+def _file_part(text):
+    """Text made safe for a file name: letters, digits, '-' and '_' only."""
+    return re.sub(r"[^A-Za-z0-9-]+", "_", text).strip("_") or "sheet"
+
+
+def split_review(graded):
+    """Write each sheet's page of GRADED/review.pdf to its own PDF in GRADED/by_student,
+    named after the student, plus index.csv listing them. Returns the number written.
+
+    With a gradebook the name is Last_First_ID.pdf; without one, ID_<digits>.pdf; a
+    sheet with no usable ID is named after its page. A student with several sheets
+    gets one file per sheet, each with its page in the name.
+    """
+    graded = Path(graded)
+    with open(graded / "results.csv", newline="") as f:
+        rows = list(csv.DictReader(f))
+    review = fitz.open(graded / "review.pdf")
+    sheets, i = [], 0
+    for r in rows:   # review.pdf has a page for each graded sheet, in this order
+        if r.get("score") not in (None, ""):
+            sheets.append((r, i))
+            i += 1
+    if len(sheets) != len(review):
+        raise ValueError(f"{graded}: review.pdf has {len(review)} pages for "
+                         f"{len(sheets)} graded sheets; grade again first")
+
+    def base(r):
+        sid = r.get("student_id") or ""
+        if r.get("name"):
+            return _file_part(r["name"]) + ("_" + sid if sid else "")
+        if sid and "?" not in sid:
+            return "ID_" + sid
+        return "unmatched_" + _file_part(r["page"].replace("#", "_"))
+
+    names = [base(r) for r, _ in sheets]
+    out = graded / BY_STUDENT
+    out.mkdir(exist_ok=True)
+    for old in out.glob("*.pdf"):      # a new grading run replaces the old files
+        old.unlink()
+    with open(out / "index.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["file", "page", "name", "sis_user_id", "student_id", "score", "total",
+                    "percent", "flags"])
+        for (r, page), name in zip(sheets, names):
+            if names.count(name) > 1:  # the same student twice: keep both, by page
+                name += "_" + _file_part(r["page"].replace("#", "_"))
+            doc = fitz.open()
+            doc.insert_pdf(review, from_page=page, to_page=page)
+            doc.save(out / f"{name}.pdf", garbage=3, deflate=True)
+            w.writerow([f"{name}.pdf", r["page"], r.get("name", ""), r.get("sis_user_id", ""),
+                        r.get("student_id", ""), r["score"], r["total"], r.get("percent", ""),
+                        r.get("flags", "")])
+    return len(sheets)
+
+
 def write_canvas(gradebook, rows, out):
     """Write OUT/canvas_import.csv and OUT/absent.csv; flag duplicate sheets.
 
@@ -670,6 +728,10 @@ def main(argv=None):
                          "--id-digits of their SIS User ID and write OUT/canvas_import.csv")
     cv.add_argument("--canvas-assignment", metavar="NAME",
                     help="gradebook column to fill, e.g. 'Exam 2' (required with --canvas)")
+    ap.add_argument("--split-review", action="store_true",
+                    help="also write each sheet's review page as its own PDF in "
+                         "OUT/by_student (named after the student, to attach in Canvas), "
+                         "with an index.csv")
     sheets = ap.add_argument_group("printable sheets")
     sheets.add_argument("--key-sheet", metavar="PDF",
                         help="write a filled answer-key sheet (one page per version)")
@@ -935,6 +997,9 @@ def main(argv=None):
     if len(review):
         review.save(out / "review.pdf")
     print(f"wrote {out / 'results.csv'}, {out / 'item_analysis.csv'}, {out / 'review.pdf'}")
+    if args.split_review and len(review):
+        k = split_review(out)
+        print(f"wrote {k} per-student review PDFs in {out / BY_STUDENT} (see index.csv)")
 
 
 if __name__ == "__main__":

@@ -165,6 +165,20 @@ def assignments(folder, book):
     return gr.update(choices=names, value=names[0] if len(names) == 1 else None)
 
 
+def split_pages(folder):
+    """The Grade tab's "One PDF per student": split graded/review.pdf by student."""
+    graded = exam_dir(folder) / "graded"
+    if not (graded / "results.csv").exists() or not (graded / "review.pdf").exists():
+        raise gr.Error("Grade the exam first.")
+    try:
+        n = g.split_review(graded)
+    except ValueError as e:
+        raise gr.Error(str(e)) from None
+    open_path(graded / g.BY_STUDENT)
+    return (f"Wrote {n} PDFs, one per sheet and named after the student, to "
+            f"`{graded / g.BY_STUDENT}`; `index.csv` there lists them with each score.")
+
+
 def summary(rows, log):
     graded = [r for r in rows if r.get("score") not in (None, "")]
     flagged = [r for r in rows if r.get("flags")]
@@ -750,7 +764,8 @@ def build():
             with gr.Row():
                 open_review = gr.Button("Open review.pdf")
                 open_folder = gr.Button("Open graded folder")
-                open_msg = gr.Markdown()
+                split_btn = gr.Button("One PDF per student")
+            open_msg = gr.Markdown()
             gr.Markdown("### Sheets to check")
             flagged = gr.Dataframe(interactive=False, wrap=True)
             gr.Markdown("### All sheets")
@@ -825,6 +840,7 @@ def build():
         open_review.click(lambda d: open_path(exam_dir(d) / "graded" / "review.pdf"),
                           exam, open_msg)
         open_folder.click(lambda d: open_path(exam_dir(d) / "graded"), exam, open_msg)
+        split_btn.click(split_pages, exam, open_msg)
 
         def load(folder, flagged_only):
             dd, pages, n, fixes, msg = review_load(folder, flagged_only)

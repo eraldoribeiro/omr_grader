@@ -293,6 +293,16 @@ per student whose sheet was matched, with the score scaled to the assignment's p
 `absent.csv` lists the students in the gradebook with no sheet: absent, or a sheet that
 could not be matched. Compare it with the sheets flagged as not matched.
 
+### One PDF per student
+
+To give each student their marked sheet, split `review.pdf` into one file per sheet:
+grade with `--split-review`, or click "One PDF per student" in the window's Grade tab
+after grading. The files go to `graded/by_student`, named after the student
+(`Brennan_Theo_0621.pdf` with a gradebook, `ID_0621.pdf` without one), and
+`by_student/index.csv` lists each file with its page and score. Section 8 shows how to
+attach them in Canvas. The folder's PDFs are replaced each time, so make them again after
+any correction.
+
 ## 6. Flags and what to do about them
 
 Answers:
@@ -457,6 +467,13 @@ new file the same way. It replaces the grades of every student it contains, incl
 a score you corrected by hand after the first import, so enter that correction again.
 Corrections made in the corrections file carry over, because they are applied at every
 grading run.
+
+**Giving students their marked sheet**: after the final grading, make the per-student
+PDFs (section 5, "One PDF per student"). In Canvas, open the exam in SpeedGrader and, for
+each student, attach their file from `graded/by_student` as a submission comment (the
+paperclip in the comment box). The file names start with the student's last name, as
+SpeedGrader lists them, so the right file is easy to find; check the name on the sheet
+before attaching. Each student then sees only their own sheet, next to their grade.
 
 ## 9. Practice on the example exam
 
