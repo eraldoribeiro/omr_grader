@@ -50,8 +50,15 @@ in their own folder, so the grader can't conflict with other Python software.
 
    The same steps from the command line: `omr-grader --help`.
 
-To update, run step 2 again with `--reinstall` after `install`. To remove it:
-`uv tool uninstall omr-grader`.
+To update to the latest version on GitHub, stop a running `omr-grader-gui` (Ctrl-C in
+its terminal), then run:
+
+```bash
+uv tool install --reinstall git+https://github.com/eraldoribeiro/omr_grader.git
+```
+
+A clone of this repository does not change the installed commands; `git pull` in it
+updates only the clone. To remove the grader: `uv tool uninstall omr-grader`.
 
 ### With pip (if you already use Python, e.g. Anaconda)
 
