@@ -2,7 +2,9 @@
 
 This guide follows one exam from the answer key to the Canvas gradebook, with the
 commands, what they print, and what to do with each kind of flagged sheet. The
-[README](../README.md) is the reference for every option.
+[README](../README.md) is the reference for every option; its
+[Install](../README.md#install) section has the steps to install the grader and to
+update it.
 
 The grader uses OMR (optical mark recognition): it reads marks made in known places on
 a printed form. It lines up each scan using the black corner squares, then measures how
