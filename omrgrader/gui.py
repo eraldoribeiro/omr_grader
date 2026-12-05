@@ -477,8 +477,8 @@ def review_save(fixes, folder, id_digits, label=None, id_value="", version_value
     the sheet on screen); returns (message, fixes)."""
     id_digits = id_digits or 4   # None when the Grade tab's Advanced was never opened
     if label:
-        fixes, _ = review_field(id_value or "", "id", label, fixes)
-        fixes, _ = review_field(version_value or "", "version", label, fixes)
+        fixes = review_field(id_value or "", "id", label, fixes)[0]
+        fixes = review_field(version_value or "", "version", label, fixes)[0]
     for label, fix in fixes.items():
         if fix["id"] and not (fix["id"].isdigit() and len(fix["id"]) >= int(id_digits)):
             raise gr.Error(f"{label}: the ID must be at least {int(id_digits)} digits.")
